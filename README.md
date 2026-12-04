@@ -19,6 +19,17 @@ Manga Hub currently includes:
 2. Run the installer and launch **Manga Hub** from your Start Menu or Desktop shortcut (no terminal commands or `npm install` needed).
    *(Note: Windows SmartScreen may show a warning on first launch until the binary is signed with a commercial CA certificate—click **More info → Run anyway**.)*
 
+### Screenshots
+
+**Library** — unread tracking, `NEW` badges for recent releases, and one-click resume:
+![Manga Hub Library](docs/screenshots/library.jpg)
+
+**Browse & Search** — multi-source deduplication with persistent format, genre, and chapter-count filters:
+![Manga Hub Browse](docs/screenshots/browse.jpg)
+
+**Built-in Reader** — long-strip, single-page, and double-page (RTL) modes with auto-hiding toolbar:
+![Manga Hub Reader](docs/screenshots/reader.jpg)
+
 ### Building from Source
 To build both the portable `.zip` and the signed Windows `.exe` installer locally (requires [Inno Setup 6](https://jrsoftware.org/isinfo.php) for the installer):
 ```powershell
