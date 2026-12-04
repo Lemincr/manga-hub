@@ -1,14 +1,14 @@
 {
   "name": "manga-hub",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "type": "module",
   "scripts": {
     "dev": "concurrently -k -n server,client -c blue,magenta \"npm:dev:server\" \"npm:dev:client\"",
     "dev:server": "tsx watch server/index.ts",
     "dev:client": "vite client --host 127.0.0.1",
     "build": "vite build client",
-    "build:exe": "vite build client && node desktop/build-exe.mjs",
+    "build:exe": "node desktop/build-exe.mjs",
     "start": "tsx server/index.ts",
     "typecheck": "tsc --noEmit -p server && tsc --noEmit -p client"
   },
