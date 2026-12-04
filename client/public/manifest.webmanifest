@@ -1,0 +1,14 @@
+{
+  "name": "Manga Hub",
+  "short_name": "Manga Hub",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#09090b",
+  "theme_color": "#7c3aed",
+  "icons": [
+    { "src": "/icon-32.png", "sizes": "32x32", "type": "image/png" },
+    { "src": "/icon-48.png", "sizes": "48x48", "type": "image/png" },
+    { "src": "/icon-128.png", "sizes": "128x128", "type": "image/png" },
+    { "src": "/icon.png", "sizes": "256x256", "type": "image/png" }
+  ]
+}
