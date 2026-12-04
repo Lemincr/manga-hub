@@ -4,4 +4,5 @@ import { MadaraSource } from './madaraSource.js';
 export class ManhuaUs extends MadaraSource {
   readonly id = 'manhuaUs';
   readonly name = 'ManhuaUS';
+  readonly tier = 'extra';
 }

@@ -12,6 +12,7 @@ import { checkAll, checkState, describeError, getSeries, refreshSeries, schedule
 import { isRecentWithinWeek, normalizeStatus, normalizeTags, normalizeTitleKey, normalizeType, scoreSearchMatch, type BrowseQuery, type ChapterPages, type SeriesSummary } from './sources/baseSource.js';
 import { MangaDex } from './sources/mangaDex.js';
 import { enrichFromCatalog } from './enrichment.js';
+import { APP_VERSION, checkForUpdate, downloadAndInstallUpdate, getUpdateStatus } from './updater.js';
 
 export const api = Router();
 api.use(json({ limit: '100mb' }));
@@ -797,8 +798,16 @@ api.get('/img', async (req, res) => {
   }
 });
 
-// ---------------------------------------------------------------- settings / backup
-api.get('/info', (_req, res) => res.json({ version: '1.0.1', dataDir: DATA_DIR }));
+// ---------------------------------------------------------------- settings / backup / updates
+api.get('/info', (_req, res) => res.json({ version: APP_VERSION, dataDir: DATA_DIR }));
+api.get('/update/status', (_req, res) => res.json(getUpdateStatus()));
+api.get('/update/check', wrap(async (req, res) => {
+  const force = req.query.force === '1' || req.query.force === 'true';
+  res.json(await checkForUpdate(force));
+}));
+api.post('/update/install', wrap(async (_req, res) => {
+  res.json(await downloadAndInstallUpdate());
+}));
 api.get('/settings', (_req, res) => res.json(getAllSettings()));
 api.put('/settings', (req, res) => {
   setSettings(req.body ?? {});

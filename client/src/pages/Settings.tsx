@@ -30,22 +30,68 @@ export default function Settings() {
   const { lang, setLang, t } = useLang();
   const [s, setS] = useState<SettingsMap | null>(null);
   const [info, setInfo] = useState<{ version: string; dataDir: string } | null>(null);
+  const [upd, setUpd] = useState<{
+    currentVersion: string;
+    latestVersion: string | null;
+    updateAvailable: boolean;
+    canAutoInstall: boolean;
+    releaseUrl: string;
+    installing: boolean;
+    progress: number;
+    error: string | null;
+  } | null>(null);
+  const [checkingUpd, setCheckingUpd] = useState(false);
   const [prefs, setPrefs] = useState<ReaderPrefs>(loadReaderPrefs);
   const [msg, setMsg] = useState('');
   const file = useRef<HTMLInputElement>(null);
   const [mode, setMode] = useState<'merge' | 'replace'>('merge');
 
   const load = async () => {
-    const [settings, appInfo] = await Promise.all([
+    const [settings, appInfo, updStatus] = await Promise.all([
       api.get<SettingsMap>('/settings'),
       api.get<{ version: string; dataDir: string }>('/info').catch(() => null),
+      api.get<typeof upd>('/update/status').catch(() => null),
     ]);
     setS(settings);
     if (appInfo) setInfo(appInfo);
+    if (updStatus) setUpd(updStatus);
   };
   useEffect(() => {
     void load();
   }, []);
+
+  const checkUpdates = async () => {
+    setCheckingUpd(true);
+    try {
+      const u = await api.get<NonNullable<typeof upd>>('/update/check?force=1');
+      setUpd(u);
+      if (u.error) setMsg(t('update.failed', { err: u.error }));
+      else if (u.updateAvailable) setMsg(t('update.available', { v: u.latestVersion ?? '' }));
+      else setMsg(t('update.upToDate', { v: u.currentVersion }));
+    } catch (e) {
+      setMsg(t('update.failed', { err: (e as Error).message }));
+    }
+    setCheckingUpd(false);
+  };
+
+  const installUpdate = async () => {
+    setUpd((cur) => (cur ? { ...cur, installing: true, progress: 5, error: null } : cur));
+    const poll = window.setInterval(async () => {
+      try {
+        setUpd(await api.get<NonNullable<typeof upd>>('/update/status'));
+      } catch {
+        /* restarting */
+      }
+    }, 500);
+    try {
+      setUpd(await api.post<NonNullable<typeof upd>>('/update/install'));
+    } catch (e) {
+      setMsg((e as Error).message);
+      setUpd((cur) => (cur ? { ...cur, installing: false } : cur));
+    } finally {
+      window.clearInterval(poll);
+    }
+  };
 
   if (!s) return <p className="text-neutral-400">{t('prefs.loading')}</p>;
 
@@ -265,6 +311,35 @@ export default function Settings() {
             <p className="mt-1 text-[11px] text-neutral-500">{t('prefs.dataFolderHint')}</p>
           </div>
         )}
+      </section>
+
+      {/* App Updates */}
+      <section className="space-y-3 rounded-2xl border border-neutral-800/80 bg-neutral-900/60 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold uppercase tracking-wider text-neutral-300">{t('update.section')}</h2>
+          <span className="rounded-md bg-neutral-950 px-2 py-0.5 font-mono text-xs text-neutral-300">
+            {t('update.current')}: v{info?.version ?? upd?.currentVersion ?? '1.1.0'}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button type="button" className="btn" disabled={checkingUpd || upd?.installing} onClick={() => void checkUpdates()}>
+            {checkingUpd ? t('update.checking') : t('update.checkBtn')}
+          </button>
+          {upd?.updateAvailable && upd.canAutoInstall && (
+            <button type="button" className="btn btn-primary" disabled={upd.installing} onClick={() => void installUpdate()}>
+              {upd.installing
+                ? upd.progress >= 100
+                  ? t('update.restarting')
+                  : t('update.installing', { p: upd.progress })
+                : t('update.installBtn')}
+            </button>
+          )}
+          {upd?.updateAvailable && (
+            <a className="btn" href={upd.releaseUrl} target="_blank" rel="noreferrer">
+              {t('update.viewRelease')} ↗
+            </a>
+          )}
+        </div>
       </section>
     </div>
   );

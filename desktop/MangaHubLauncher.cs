@@ -14,8 +14,8 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Local desktop tracker and chapter reader for manga, manhwa, and manhua")]
 [assembly: AssemblyProduct("Manga Hub")]
 [assembly: AssemblyCompany("Manga Hub")]
-[assembly: AssemblyVersion("1.0.1.0")]
-[assembly: AssemblyFileVersion("1.0.1.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 
 namespace MangaHubDesktop
 {
@@ -30,8 +30,12 @@ namespace MangaHubDesktop
         private const int ICON_BIG = 1;
         private const int SM_CXICON = 11;
         private const int SM_CXSMICON = 49;
+        private const int SW_MAXIMIZE = 3;
 
         private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
         [DllImport("user32.dll")]
         private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
@@ -68,6 +72,15 @@ namespace MangaHubDesktop
 
         [STAThread]
         static void Main(string[] args)
+        {
+            // Named mutex lets the Inno Setup installer detect and cleanly close running instances during updates
+            using (var appMutex = new Mutex(false, "MangaHubDesktopMutex"))
+            {
+                RunApp(args);
+            }
+        }
+
+        static void RunApp(string[] args)
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -369,7 +382,7 @@ namespace MangaHubDesktop
             var psi = new ProcessStartInfo
             {
                 FileName = browser,
-                Arguments = "--app=" + url + " --user-data-dir=\"" + profileDir + "\" --window-size=1360,880 --no-first-run --no-default-browser-check",
+                Arguments = "--app=" + url + " --user-data-dir=\"" + profileDir + "\" --start-maximized --no-first-run --no-default-browser-check",
                 UseShellExecute = false,
             };
             return Process.Start(psi);
@@ -400,20 +413,24 @@ namespace MangaHubDesktop
                     if (hBig == IntPtr.Zero && hSmall == IntPtr.Zero) return;
 
                     uint targetPid = (uint)uiProc.Id;
+                    bool maximizedOnce = false;
                     // Apply repeatedly during startup & after page load so Chromium's favicon load doesn't overwrite it
                     int[] delaysMs = { 250, 400, 600, 900, 1200, 2000, 3000 };
                     foreach (int d in delaysMs)
                     {
                         Thread.Sleep(d);
                         if (shuttingDown || uiProc.HasExited) return;
-                        ApplyIconToAppWindows(targetPid, hBig, hSmall);
+                        if (ApplyIconToAppWindows(targetPid, hBig, hSmall, !maximizedOnce))
+                        {
+                            maximizedOnce = true;
+                        }
                     }
                     // Keep checking periodically in case navigation triggers a favicon refresh
                     while (!shuttingDown && !uiProc.HasExited)
                     {
                         Thread.Sleep(3000);
                         if (shuttingDown || uiProc.HasExited) break;
-                        ApplyIconToAppWindows(targetPid, hBig, hSmall);
+                        ApplyIconToAppWindows(targetPid, hBig, hSmall, false);
                     }
                 }
                 catch { }
@@ -430,8 +447,9 @@ namespace MangaHubDesktop
             t.Start();
         }
 
-        static void ApplyIconToAppWindows(uint targetPid, IntPtr hBig, IntPtr hSmall)
+        static bool ApplyIconToAppWindows(uint targetPid, IntPtr hBig, IntPtr hSmall, bool maximize)
         {
+            bool found = false;
             EnumWindows((hWnd, lParam) =>
             {
                 if (!IsWindowVisible(hWnd)) return true;
@@ -442,11 +460,14 @@ namespace MangaHubDesktop
                 string title = sb.ToString();
                 if (pid == targetPid || title.IndexOf("Manga Hub", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
+                    found = true;
+                    if (maximize) ShowWindow(hWnd, SW_MAXIMIZE);
                     if (hBig != IntPtr.Zero) SendMessage(hWnd, WM_SETICON, (IntPtr)ICON_BIG, hBig);
                     if (hSmall != IntPtr.Zero) SendMessage(hWnd, WM_SETICON, (IntPtr)ICON_SMALL, hSmall);
                 }
                 return true;
             }, IntPtr.Zero);
+            return found;
         }
 
         static void RunTrayLoop(string url, string dataDir)

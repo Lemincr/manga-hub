@@ -1,16 +1,62 @@
+import { useEffect, useState } from 'react';
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import Library from './pages/Library';
 import Browse from './pages/Browse';
 import SeriesPage from './pages/SeriesPage';
 import Reader from './pages/Reader';
 import Settings from './pages/Settings';
+import { api } from './api';
 import { LangProvider, useLang } from './i18n';
+
+interface UpdateInfo {
+  currentVersion: string;
+  latestVersion: string | null;
+  updateAvailable: boolean;
+  canAutoInstall: boolean;
+  releaseUrl: string;
+  installing: boolean;
+  progress: number;
+  error: string | null;
+}
 
 function AppShell() {
   const loc = useLocation();
   const nav = useNavigate();
   const { t } = useLang();
   const reading = loc.pathname.startsWith('/read/');
+  const [upd, setUpd] = useState<UpdateInfo | null>(null);
+  const [dismissed, setDismissed] = useState(false);
+
+  // Silent background check for GitHub Releases update on startup
+  useEffect(() => {
+    api
+      .get<UpdateInfo>('/update/check')
+      .then((u) => {
+        if (u.updateAvailable) setUpd(u);
+      })
+      .catch(() => {});
+  }, []);
+
+  const installUpdate = async () => {
+    if (!upd) return;
+    setUpd((cur) => (cur ? { ...cur, installing: true, progress: 5, error: null } : cur));
+    const poll = window.setInterval(async () => {
+      try {
+        const st = await api.get<UpdateInfo>('/update/status');
+        setUpd(st);
+      } catch {
+        /* server restarting during update */
+      }
+    }, 500);
+    try {
+      const res = await api.post<UpdateInfo>('/update/install');
+      setUpd(res);
+    } catch (e) {
+      setUpd((cur) => (cur ? { ...cur, installing: false, error: (e as Error).message } : cur));
+    } finally {
+      window.clearInterval(poll);
+    }
+  };
 
   const links = [
     ['/', t('nav.library')],
@@ -67,6 +113,54 @@ function AppShell() {
               </NavLink>
             ))}
           </nav>
+
+          {/* Auto-update notification banner */}
+          {upd?.updateAvailable && !dismissed && (
+            <div className="border-t border-violet-500/30 bg-violet-950/50 px-4 py-2">
+              <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3 text-xs text-violet-100">
+                <span className="inline-flex h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                <span className="font-semibold">
+                  {t('update.banner', { v: upd.latestVersion ?? '' })}
+                </span>
+                {upd.error && <span className="text-amber-300">{upd.error}</span>}
+                <div className="ml-auto flex items-center gap-2">
+                  {upd.canAutoInstall ? (
+                    <button
+                      type="button"
+                      disabled={upd.installing}
+                      onClick={() => void installUpdate()}
+                      className="rounded-lg bg-violet-600 px-3 py-1 text-xs font-semibold text-white transition hover:bg-violet-500 disabled:opacity-60"
+                    >
+                      {upd.installing
+                        ? upd.progress >= 100
+                          ? t('update.restarting')
+                          : t('update.installing', { p: upd.progress })
+                        : t('update.installBtn')}
+                    </button>
+                  ) : (
+                    <a
+                      href={upd.releaseUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="rounded-lg bg-violet-600 px-3 py-1 text-xs font-semibold text-white transition hover:bg-violet-500"
+                    >
+                      {t('update.viewRelease')} ↗
+                    </a>
+                  )}
+                  {!upd.installing && (
+                    <button
+                      type="button"
+                      onClick={() => setDismissed(true)}
+                      className="rounded px-1.5 py-0.5 text-neutral-400 hover:bg-neutral-800 hover:text-white"
+                      aria-label="Dismiss"
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
         </header>
       )}
       <Routes>

@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-const version = process.env.RELEASE_TAG || `v${pkg.version || '1.0.0'}`;
+const rawVersion = (process.env.RELEASE_TAG || pkg.version || '1.1.0').replace(/^v/i, '');
+const versionTag = `v${rawVersion}`;
 
 const cscCandidates = [
   'C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe',
@@ -14,6 +15,39 @@ const cscCandidates = [
 const csc = cscCandidates.find((p) => fs.existsSync(p));
 if (!csc) {
   throw new Error('Could not find Windows .NET csc.exe compiler.');
+}
+
+/**
+ * Sign a Windows PE binary (.exe) with Authenticode SHA-256.
+ * - If SIGN_PFX_PATH (+ optional SIGN_PFX_PASSWORD) is set, signs with that commercial/CA certificate
+ *   and timestamps via DigiCert RFC3161 server (trusted by Windows SmartScreen).
+ * - Otherwise signs with the local self-signed 'CN=Manga Hub' code-signing certificate.
+ */
+function signBinary(exePath) {
+  const escapedPath = exePath.replace(/'/g, "''");
+  const pfxPath = process.env.SIGN_PFX_PATH || '';
+  const pfxPass = process.env.SIGN_PFX_PASSWORD || '';
+  const timestampUrl = process.env.SIGN_TIMESTAMP_URL || 'http://timestamp.digicert.com';
+
+  const signScript = pfxPath
+    ? `
+$ErrorActionPreference = 'Stop'
+$cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2('${pfxPath.replace(/'/g, "''")}', '${pfxPass.replace(/'/g, "''")}')
+$sig = Set-AuthenticodeSignature -FilePath '${escapedPath}' -Certificate $cert -HashAlgorithm SHA256 -TimestampServer '${timestampUrl.replace(/'/g, "''")}'
+Write-Host ("Authenticode (CA PFX): " + $sig.Status + " (" + $cert.Thumbprint + ")")
+`
+    : `
+$ErrorActionPreference = 'Stop'
+$cert = Get-ChildItem Cert:\\CurrentUser\\My -CodeSigningCert | Where-Object { $_.Subject -eq 'CN=Manga Hub' } | Select-Object -First 1
+if (-not $cert) {
+  $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Manga Hub' -CertStoreLocation 'Cert:\\CurrentUser\\My' -NotAfter (Get-Date).AddYears(5)
+}
+$sig = Set-AuthenticodeSignature -FilePath '${escapedPath}' -Certificate $cert -HashAlgorithm SHA256
+Write-Host ("Authenticode (local): " + $sig.Status + " (" + $cert.Thumbprint + ")")
+`;
+  execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', signScript], {
+    stdio: 'inherit',
+  });
 }
 
 // 1) Generate multi-resolution icon.ico and crisp taskbar PNGs
@@ -85,21 +119,9 @@ execFileSync(
   { stdio: 'inherit' },
 );
 
-// 4) Sign MangaHub.exe with Authenticode code-signing certificate
-const signScript = `
-$ErrorActionPreference = 'Stop'
-$cert = Get-ChildItem Cert:\\CurrentUser\\My -CodeSigningCert | Where-Object { $_.Subject -eq 'CN=Manga Hub' } | Select-Object -First 1
-if (-not $cert) {
-  $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Manga Hub' -CertStoreLocation 'Cert:\\CurrentUser\\My' -NotAfter (Get-Date).AddYears(5)
-}
-$sig = Set-AuthenticodeSignature -FilePath '${buildExe.replace(/'/g, "''")}' -Certificate $cert -HashAlgorithm SHA256
-Write-Host ("Authenticode status: " + $sig.Status + " (" + $cert.Thumbprint + ")")
-`;
-execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', signScript], {
-  stdio: 'inherit',
-});
+// 4) Sign MangaHub.exe
+signBinary(buildExe);
 
-// Copy signed executable to root if not currently locked by a running instance
 try {
   fs.copyFileSync(buildExe, outExe);
   console.log(`Built & signed desktop executable → ${outExe}`);
@@ -107,10 +129,10 @@ try {
   console.log(`Note: ${outExe} is currently running; signed binary saved at ${buildExe}`);
 }
 
-// 5) Assemble portable self-contained zip (no terminal commands needed by users)
+// 5) Assemble portable self-contained zip
 const releaseRoot = path.join(root, 'release');
 const stageDir = path.join(releaseRoot, 'MangaHub');
-const zipPath = path.join(releaseRoot, `MangaHub-${version}-win64.zip`);
+const zipPath = path.join(releaseRoot, `MangaHub-${versionTag}-win64.zip`);
 fs.rmSync(stageDir, { recursive: true, force: true });
 fs.mkdirSync(path.join(stageDir, 'dist'), { recursive: true });
 fs.mkdirSync(path.join(stageDir, 'client'), { recursive: true });
@@ -131,3 +153,22 @@ execFileSync(
   { stdio: 'inherit' },
 );
 console.log(`Packaged self-contained portable release → ${zipPath}`);
+
+// 6) Build & sign Windows Installer (.exe) via Inno Setup 6 if installed
+const isccCandidates = [
+  path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Inno Setup 6', 'ISCC.exe'),
+  'C:\\Program Files (x86)\\Inno Setup 6\\ISCC.exe',
+  'C:\\Program Files\\Inno Setup 6\\ISCC.exe',
+];
+const iscc = isccCandidates.find((p) => p && fs.existsSync(p));
+const issFile = path.join(root, 'desktop', 'MangaHub.iss');
+if (iscc && fs.existsSync(issFile)) {
+  execFileSync(iscc, [`/DAppVersion=${rawVersion}`, issFile], { stdio: 'inherit' });
+  const setupExe = path.join(releaseRoot, `MangaHub-Setup-${versionTag}.exe`);
+  if (fs.existsSync(setupExe)) {
+    signBinary(setupExe);
+    console.log(`Built & signed Windows installer → ${setupExe}`);
+  }
+} else {
+  console.log('Inno Setup (ISCC.exe) not found; skipped .exe installer build.');
+}
