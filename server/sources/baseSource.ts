@@ -242,6 +242,7 @@ export interface ExtraSetting {
 export abstract class BaseSource {
   abstract readonly id: string;
   abstract readonly name: string;
+  readonly lang: 'en' | 'fr' = 'en';
   readonly tier: 'primary' | 'extra' = 'primary';
   get hiddenFromFilters(): boolean {
     return this.tier === 'extra' && !!getSetting<boolean>('sources.extraInAllOnly');

@@ -61,10 +61,12 @@ export abstract class MangaStreamSource extends BaseSource {
     return out;
   }
 
-  /** https://site/manga/some-slug/ -> some-slug */
+  /** https://site/manga/some-slug/ -> some-slug (uses this.mangaPath, e.g. /manga/ or /catalogue/) */
   protected keyFromUrl(href: string): string | null {
-    const m = /\/manga\/([^/?#]+)/.exec(href);
-    return m ? m[1] : null;
+    const escaped = this.mangaPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const m = new RegExp(`${escaped}([^/?#]+)`).exec(href);
+    if (!m || m[1] === 'page' || m[1] === 'list-mode' || m[1] === 'feed') return null;
+    return m[1];
   }
 
   async search(q: string) {
@@ -85,7 +87,7 @@ export abstract class MangaStreamSource extends BaseSource {
     if (q.genresInclude?.length) {
       for (const g of q.genresInclude) params.append('genre[]', g.toLowerCase().replace(/\s+/g, '-'));
     }
-    return this.cards(await this.html(`${this.baseUrl}/manga/?${params.toString()}`));
+    return this.cards(await this.html(`${this.baseUrl}${this.mangaPath}?${params.toString()}`));
   }
 
   seriesUrl(key: string) {

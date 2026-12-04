@@ -10,17 +10,15 @@ import { MangaHere } from './mangaHere.js';
 import { Mangakakalot } from './mangakakalot.js';
 import { BatoTo } from './batoTo.js';
 import { ReaperScans } from './reaperScans.js';
+import { SushiScan } from './sushiScan.js';
+import { LelManga } from './lelManga.js';
+import { MangaDexFr } from './mangaDexFr.js';
 
 /**
- * Order = priority (Asura first). Register new adapters here.
- * tier 'primary' → own filter pill; tier 'extra' → only reachable through "All sources"
- * (unless Settings → "Extra sources only in All" is switched off).
- *
- * BatoTo, ReaperScans, and Mangakakalot are registered and configurable in Settings,
- * with `enabled: false` by default because bato.to and reaperscans.com have shut down
- * and mangakakalot.gg search/series subpaths are behind a Cloudflare challenge.
+ * Order = priority within each language (EN: Asura -> King of Shojo -> MangaDex...; FR: SushiScan -> LelManga -> MangaDex VF).
  */
 export const sources: BaseSource[] = [
+  // English sources
   new AsuraScans(),
   new KingOfShojo(),
   new ManhuaUs(),
@@ -32,6 +30,10 @@ export const sources: BaseSource[] = [
   new Mangakakalot(),
   new BatoTo(),
   new ReaperScans(),
+  // French sources (active in Browse/Search when Language = Français)
+  new SushiScan(),
+  new LelManga(),
+  new MangaDexFr(),
 ];
 
 export const getSource = (id: string): BaseSource => {

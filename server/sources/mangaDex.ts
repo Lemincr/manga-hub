@@ -14,13 +14,13 @@ import {
 import { cacheGet, cacheSet, HttpError } from '../http.js';
 
 const RATINGS = 'contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica';
-const LANG = 'en';
 
 export class MangaDex extends BaseSource {
-  readonly id = 'mangaDex';
-  readonly name = 'MangaDex';
-  readonly tier = 'extra';
+  readonly id: string = 'mangaDex';
+  readonly name: string = 'MangaDex';
+  readonly tier: 'primary' | 'extra' = 'extra';
   readonly extraSettings = [{ key: 'apiUrl', label: 'API URL' }];
+  protected readonly translatedLang: 'en' | 'fr' = 'en';
 
   private get api() {
     return String(this.setting('apiUrl')).replace(/\/+$/, '');
@@ -58,6 +58,11 @@ export class MangaDex extends BaseSource {
   }
 
   private pickTitle(t: Record<string, string> | undefined, alts: Record<string, string>[] = []) {
+    if (this.translatedLang === 'fr') {
+      if (t?.fr) return t.fr;
+      const altFr = alts.find((a) => a.fr)?.fr;
+      if (altFr) return altFr;
+    }
     if (t?.en) return t.en;
     const altEn = alts.find((a) => a.en)?.en;
     if (altEn) return altEn;
@@ -99,7 +104,7 @@ export class MangaDex extends BaseSource {
   }
 
   private list(extra: string) {
-    return this.json(`${this.api}/manga?limit=24&includes[]=cover_art&includes[]=author&includes[]=artist&hasAvailableChapters=true&availableTranslatedLanguage[]=${LANG}&${RATINGS}&${extra}`);
+    return this.json(`${this.api}/manga?limit=24&includes[]=cover_art&includes[]=author&includes[]=artist&hasAvailableChapters=true&availableTranslatedLanguage[]=${this.translatedLang}&${RATINGS}&${extra}`);
   }
 
   async search(q: string) {
@@ -173,7 +178,7 @@ export class MangaDex extends BaseSource {
     const byNumber = new Map<number, ChapterInfo>();
     for (let offset = 0; offset < 10_000; offset += 500) {
       const f = await this.json(
-        `${this.api}/manga/${key}/feed?translatedLanguage[]=${LANG}&order[chapter]=asc&limit=500&offset=${offset}&includeExternalUrl=0&includeFuturePublishAt=0&${RATINGS}`,
+        `${this.api}/manga/${key}/feed?translatedLanguage[]=${this.translatedLang}&order[chapter]=asc&limit=500&offset=${offset}&includeExternalUrl=0&includeFuturePublishAt=0&${RATINGS}`,
         { ttlMs: 0 },
       );
       for (const c of f.data ?? []) {
@@ -191,12 +196,12 @@ export class MangaDex extends BaseSource {
       if (offset + 500 >= (f.total ?? 0)) break;
     }
     const chapters = [...byNumber.values()].sort((x, y) => y.number - x.number);
-    if (!chapters.length) throw new HttpError('No readable English chapters on MangaDex for this title (may be external-only).', 'parse');
+    if (!chapters.length) throw new HttpError(`No readable ${this.translatedLang.toUpperCase()} chapters on MangaDex for this title (may be external-only).`, 'parse');
     const sum = this.summary(d.data);
     return {
       ...sum,
       altTitles: alt,
-      description: a.description?.en ?? '',
+      description: (this.translatedLang === 'fr' ? a.description?.fr : null) ?? a.description?.en ?? '',
       status: sum.status ?? a.status ?? null,
       latestAt: chapters.map((c) => c.publishedAt).filter(Boolean).sort().at(-1) ?? a.updatedAt,
       chapters,
@@ -207,7 +212,7 @@ export class MangaDex extends BaseSource {
     const byNumber = new Map<number, ChapterInfo>();
     for (let offset = 0; offset < 10_000; offset += 500) {
       const f = await this.json(
-        `${this.api}/manga/${key}/feed?translatedLanguage[]=${LANG}&order[chapter]=asc&limit=500&offset=${offset}&includeExternalUrl=0&includeFuturePublishAt=0&${RATINGS}`,
+        `${this.api}/manga/${key}/feed?translatedLanguage[]=${this.translatedLang}&order[chapter]=asc&limit=500&offset=${offset}&includeExternalUrl=0&includeFuturePublishAt=0&${RATINGS}`,
         { ttlMs: 0, delayMs: 220 },
       );
       for (const c of f.data ?? []) {
