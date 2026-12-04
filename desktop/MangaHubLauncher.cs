@@ -14,8 +14,8 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Local desktop tracker and chapter reader for manga, manhwa, and manhua")]
 [assembly: AssemblyProduct("Manga Hub")]
 [assembly: AssemblyCompany("Manga Hub")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
 
 namespace MangaHubDesktop
 {
@@ -168,12 +168,12 @@ namespace MangaHubDesktop
                 if (IsServerAlive(url)) return true;
                 KillBackend();
 
-                string nodeExe = FindNodeExe();
+                string nodeExe = FindNodeExe(appDir);
                 if (nodeExe == null)
                 {
                     errorMsg =
-                        "Node.js (v22.13 or newer) was not found on this PC.\n\n" +
-                        "Please install the LTS version from https://nodejs.org/ and launch MangaHub.exe again.";
+                        "The bundled Node.js runtime (runtime\\node.exe) was not found, and Node.js is not installed on this PC.\n\n" +
+                        "Please re-run the Manga Hub installer or install Node.js 22.13+ from https://nodejs.org/.";
                     return false;
                 }
 
@@ -255,8 +255,11 @@ namespace MangaHubDesktop
             catch { }
         }
 
-        static string FindNodeExe()
+        static string FindNodeExe(string appDir)
         {
+            string bundled = Path.Combine(appDir, "runtime", "node.exe");
+            if (File.Exists(bundled)) return bundled;
+
             string pathEnv = Environment.GetEnvironmentVariable("PATH") ?? "";
             foreach (string dir in pathEnv.Split(';'))
             {

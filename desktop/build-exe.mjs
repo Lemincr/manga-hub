@@ -133,16 +133,18 @@ try {
   console.log(`Note: ${outExe} is currently running; signed binary saved at ${buildExe}`);
 }
 
-// 5) Assemble portable self-contained zip
+// 5) Assemble portable self-contained zip (includes bundled runtime\node.exe so users need zero prerequisites)
 const releaseRoot = path.join(root, 'release');
 const stageDir = path.join(releaseRoot, 'MangaHub');
 const zipPath = path.join(releaseRoot, `MangaHub-${versionTag}-win64.zip`);
 fs.rmSync(stageDir, { recursive: true, force: true });
 fs.mkdirSync(path.join(stageDir, 'dist'), { recursive: true });
 fs.mkdirSync(path.join(stageDir, 'client'), { recursive: true });
+fs.mkdirSync(path.join(stageDir, 'runtime'), { recursive: true });
 
 fs.copyFileSync(buildExe, path.join(stageDir, 'MangaHub.exe'));
 fs.copyFileSync(serverBundle, path.join(stageDir, 'dist', 'server.mjs'));
+fs.copyFileSync(process.execPath, path.join(stageDir, 'runtime', 'node.exe'));
 fs.cpSync(path.join(root, 'client', 'dist'), path.join(stageDir, 'client', 'dist'), { recursive: true });
 if (fs.existsSync(path.join(root, 'README.md'))) fs.copyFileSync(path.join(root, 'README.md'), path.join(stageDir, 'README.md'));
 if (fs.existsSync(path.join(root, 'LICENSE'))) fs.copyFileSync(path.join(root, 'LICENSE'), path.join(stageDir, 'LICENSE'));
