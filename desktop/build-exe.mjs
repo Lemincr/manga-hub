@@ -38,7 +38,6 @@ Write-Host ("Authenticode (CA PFX): " + $sig.Status + " (" + $cert.Thumbprint + 
 `
     : `
 $ErrorActionPreference = 'Stop'
-Import-Module Microsoft.PowerShell.Security -ErrorAction SilentlyContinue
 $cert = Get-ChildItem -Path 'Cert:\\CurrentUser\\My' -ErrorAction SilentlyContinue | Where-Object { $_.Subject -eq 'CN=Manga Hub' -and $_.HasPrivateKey } | Select-Object -First 1
 if (-not $cert) {
   $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Manga Hub' -CertStoreLocation 'Cert:\\CurrentUser\\My' -NotAfter (Get-Date).AddYears(5)
@@ -46,8 +45,12 @@ if (-not $cert) {
 $sig = Set-AuthenticodeSignature -FilePath '${escapedPath}' -Certificate $cert -HashAlgorithm SHA256
 Write-Host ("Authenticode (local): " + $sig.Status + " (" + $cert.Thumbprint + ")")
 `;
+  // Delete inherited PSModulePath so Windows PowerShell 5.1 doesn't choke on pwsh 7 modules in GitHub Actions
+  const cleanEnv = { ...process.env };
+  delete cleanEnv.PSModulePath;
   execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', signScript], {
     stdio: 'inherit',
+    env: cleanEnv,
   });
 }
 
