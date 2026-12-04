@@ -15,7 +15,7 @@ Manga Hub currently includes:
 - **Windows Installer & Auto-Updates:** Installs cleanly into `%LOCALAPPDATA%\Programs\MangaHub` with Start Menu / Desktop shortcuts, and checks GitHub Releases for one-click in-app updates while keeping your library safe in `%APPDATA%\MangaHub`.
 
 ### [Download Latest Release](../../releases/latest)
-1. Download **`MangaHub-Setup-v1.2.0.exe`** (recommended Windows installer) or **`MangaHub-v1.2.0-win64.zip`** (portable) from **[Releases](../../releases/latest)**.
+1. Download **`MangaHub-Setup-v1.2.1.exe`** (recommended Windows installer) or **`MangaHub-v1.2.1-win64.zip`** (portable) from **[Releases](../../releases/latest)**.
 2. Run the installer and launch **Manga Hub** from your Start Menu or Desktop shortcut — no Node.js install, terminal commands, or extra setup needed.
    *(Note: Windows SmartScreen may show a warning on first launch until the binary is signed with a commercial CA certificate—click **More info → Run anyway**.)*
 

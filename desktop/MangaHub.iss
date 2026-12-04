@@ -3,7 +3,7 @@
 ; User library & cache remain safely in %APPDATA%\MangaHub across all upgrades.
 
 #ifndef AppVersion
-  #define AppVersion "1.2.0"
+  #define AppVersion "1.2.1"
 #endif
 
 [Setup]

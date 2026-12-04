@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export const APP_VERSION = '1.2.0';
+export const APP_VERSION = '1.2.1';
 export const GITHUB_REPO = 'Lemincr/manga-hub';
 
 export interface UpdateStatus {
@@ -166,10 +166,25 @@ export async function downloadAndInstallUpdate(): Promise<UpdateStatus> {
     fs.writeFileSync(outFile, fullBuf);
     state.progress = 100;
 
-    // Launch Inno Setup installer silently to close Manga Hub, update files in place, and relaunch
+    // Write a detached PowerShell helper that cleanly closes MangaHub.exe, its app window,
+    // and its bundled node.exe so Inno Setup has zero file/mutex locks, then runs the silent
+    // installer (which automatically relaunches the updated MangaHub.exe).
+    const escapedInstaller = outFile.replace(/'/g, "''");
+    const helperPath = path.join(outDir, 'apply-update.ps1');
+    const helperScript = [
+      'Start-Sleep -Milliseconds 900',
+      "Get-Process -Name 'MangaHub' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue",
+      'Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {',
+      "  $_.CommandLine -like '*MangaHub\\desktop-profile*' -or $_.ExecutablePath -like '*\\MangaHub\\runtime\\node.exe'",
+      '} | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }',
+      'Start-Sleep -Milliseconds 1000',
+      `Start-Process -FilePath '${escapedInstaller}' -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /SP-'`,
+    ].join('\r\n');
+    fs.writeFileSync(helperPath, helperScript, 'utf8');
+
     const child = spawn(
-      outFile,
-      ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CLOSEAPPLICATIONS', '/RESTARTAPPLICATIONS', '/SP-'],
+      'powershell.exe',
+      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', helperPath],
       {
         detached: true,
         stdio: 'ignore',
@@ -178,10 +193,10 @@ export async function downloadAndInstallUpdate(): Promise<UpdateStatus> {
     );
     child.unref();
 
-    // Give the HTTP response a moment to flush before letting the installer replace files
+    // Give the HTTP response a moment to flush before exiting the backend
     setTimeout(() => {
       process.exit(0);
-    }, 1200);
+    }, 600);
 
     return getUpdateStatus();
   } catch (e) {

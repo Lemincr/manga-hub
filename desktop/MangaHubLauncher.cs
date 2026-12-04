@@ -14,8 +14,8 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Local desktop tracker and chapter reader for manga, manhwa, and manhua")]
 [assembly: AssemblyProduct("Manga Hub")]
 [assembly: AssemblyCompany("Manga Hub")]
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.2.1.0")]
+[assembly: AssemblyFileVersion("1.2.1.0")]
 
 namespace MangaHubDesktop
 {
