@@ -1,20 +1,21 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
+import { useLang, type Lang } from '../i18n';
 import type { SourceInfo } from '../types';
 
-export function useSources() {
+export function useSources(lang?: Lang) {
   const [sources, setSources] = useState<SourceInfo[]>([]);
   useEffect(() => {
     api.get<SourceInfo[]>('/sources').then((s) => setSources(s.filter((x) => x.enabled)));
   }, []);
-  return sources;
+  if (!lang) return sources;
+  return sources.filter((s) => (s.lang ?? 'en') === lang);
 }
 
 /**
  * Filter bar for Discovery / Search.
- * - `selected === null` means **"All sources"** (queries every enabled source, including extra sources).
- * - Individual pills only show sources where `!s.hidden` (primary sources by default, or all enabled
- *   sources if `sources.extraInAllOnly` is turned off in Settings).
+ * - `selected === null` means **"All sources"** (queries every enabled source for the active language).
+ * - Individual pills only show sources where `!s.hidden`.
  */
 export function SourceChips({
   sources,
@@ -27,6 +28,7 @@ export function SourceChips({
   onChange: (ids: string[] | null) => void;
   allowAll?: boolean;
 }) {
+  const { t } = useLang();
   const visible = sources.filter((s) => !s.hidden);
   const extraCount = sources.length - visible.length;
   const isAll = selected === null;
@@ -46,10 +48,15 @@ export function SourceChips({
         <button
           type="button"
           className={`chip ${isAll ? 'chip-on' : ''}`}
-          title={extraCount > 0 ? `Includes ${visible.length} primary + ${extraCount} extra sources` : 'All enabled sources'}
+          title={
+            extraCount > 0
+              ? t('browse.allSourcesTooltip', { primary: visible.length, extra: extraCount })
+              : t('browse.allEnabledTooltip')
+          }
           onClick={() => onChange(null)}
         >
-          All sources{extraCount > 0 ? ` (+${extraCount})` : ''}
+          {t('browse.allSources')}
+          {extraCount > 0 ? ` (+${extraCount})` : ''}
         </button>
       )}
       {visible.map((s) => (

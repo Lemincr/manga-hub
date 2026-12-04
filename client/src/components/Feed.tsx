@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, isRecentChapterDate, proxied, timeAgo } from '../api';
-import { STATUS_LABELS, type AltSourceRef, type FeedItem, type RecentChapterLink } from '../types';
+import { FrFlagBadge, useLang } from '../i18n';
+import type { AltSourceRef, FeedItem, RecentChapterLink } from '../types';
 
 export function SourceStatusBar({
   statuses,
@@ -45,6 +46,7 @@ const STATUS_DOT: Record<string, string> = {
 
 export function FeedCard({ item, onChange }: { item: FeedItem; onChange: (patch: Partial<FeedItem>) => void }) {
   const nav = useNavigate();
+  const { t, statusLabel } = useLang();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [imgErr, setImgErr] = useState(false);
@@ -151,16 +153,19 @@ export function FeedCard({ item, onChange }: { item: FeedItem; onChange: (patch:
         )}
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/85 via-black/35 to-transparent" />
 
-        {/* Top-left Source Pill */}
-        <span className="absolute left-2 top-2 rounded-md bg-neutral-950/85 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-200 ring-1 ring-white/10 backdrop-blur-sm">
-          {item.sourceName}
-        </span>
+        {/* Top-left Source Pill + FR flag badge if French */}
+        <div className="absolute left-2 top-2 flex flex-col items-start gap-1">
+          <span className="rounded-md bg-neutral-950/85 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-200 ring-1 ring-white/10 backdrop-blur-sm">
+            {item.sourceName}
+          </span>
+          {item.sourceLang === 'fr' && <FrFlagBadge />}
+        </div>
 
         {/* Top-right Type / NEW / Rating Pill */}
         <div className="absolute right-2 top-2 flex flex-col items-end gap-1">
           {hasNew && (
             <span className="rounded-md bg-emerald-500 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-neutral-950 shadow">
-              NEW
+              {t('lib.new')}
             </span>
           )}
           {item.type && (
@@ -189,14 +194,14 @@ export function FeedCard({ item, onChange }: { item: FeedItem; onChange: (patch:
           {item.status && (
             <span className="inline-flex shrink-0 items-center gap-1 rounded bg-black/60 px-1.5 py-0.5 text-[10px] text-neutral-300 backdrop-blur-xs">
               <span className={`h-1.5 w-1.5 rounded-full ${STATUS_DOT[item.status] ?? 'bg-emerald-400'}`} />
-              {item.status}
+              {t(`siteStatus.${item.status}`) !== `siteStatus.${item.status}` ? t(`siteStatus.${item.status}`) : item.status}
             </span>
           )}
         </div>
 
         {busy && (
           <span className="absolute inset-0 grid place-items-center bg-black/70 text-xs font-medium text-violet-200 backdrop-blur-xs">
-            Loading…
+            {t('card.loading')}
           </span>
         )}
       </button>
@@ -216,7 +221,7 @@ export function FeedCard({ item, onChange }: { item: FeedItem; onChange: (patch:
           <div className="flex flex-wrap items-center justify-between gap-1 pt-0.5">
             <span className="inline-flex items-center gap-1 rounded-md border border-neutral-800 bg-neutral-950/80 px-1.5 py-0.5 text-[10px] font-medium text-neutral-300">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-              {item.libraryStatus ? STATUS_LABELS[item.libraryStatus] : 'In Library'}
+              {item.libraryStatus ? statusLabel(item.libraryStatus) : t('card.inLibrary')}
             </span>
             {item.unread != null && item.unread > 0 ? (
               <span
@@ -226,11 +231,11 @@ export function FeedCard({ item, onChange }: { item: FeedItem; onChange: (patch:
                     : 'border border-violet-500/35 bg-violet-950/40 text-violet-200'
                 }`}
               >
-                {item.unread} unread
+                {item.unread} {t('lib.unread')}
               </span>
             ) : (
               <span className="rounded-md border border-neutral-800/70 bg-neutral-900/50 px-1.5 py-0.5 text-[10px] text-neutral-500">
-                Caught up
+                {t('lib.caughtUp')}
               </span>
             )}
           </div>
@@ -239,13 +244,13 @@ export function FeedCard({ item, onChange }: { item: FeedItem; onChange: (patch:
         {/* Alternative deduplicated sources badges */}
         {item.altSources && item.altSources.length > 0 && (
           <div className="flex flex-wrap items-center gap-1 text-[10px] text-neutral-400">
-            <span>Also on:</span>
+            <span>{t('card.alsoOn')}</span>
             {item.altSources.slice(0, 2).map((alt) => (
               <button
                 key={alt.sourceId}
                 type="button"
                 onClick={(e) => openAltSource(e, alt)}
-                title={`Open from ${alt.sourceName}${alt.latestChapter ? ` (${alt.latestChapter})` : ''}`}
+                title={`${alt.sourceName}${alt.latestChapter ? ` (${alt.latestChapter})` : ''}`}
                 className="rounded border border-neutral-700/80 bg-neutral-800/80 px-1.5 py-0.2 text-[10px] font-medium text-neutral-300 transition hover:border-violet-500/60 hover:text-violet-200"
               >
                 {alt.sourceName}
@@ -287,12 +292,12 @@ export function FeedCard({ item, onChange }: { item: FeedItem; onChange: (patch:
                     <span className="truncate">{ch.title}</span>
                     {isNewCh && (
                       <span className="rounded bg-emerald-500 px-1 py-0.2 text-[9px] font-extrabold uppercase tracking-wider text-neutral-950">
-                        NEW
+                        {t('lib.new')}
                       </span>
                     )}
                   </span>
                   <span className="ml-1 shrink-0 text-[10px] opacity-75">
-                    {ch.read ? '✓ Read' : ch.publishedAt ? timeAgo(ch.publishedAt) : 'Read →'}
+                    {ch.read ? t('lib.read') : ch.publishedAt ? timeAgo(ch.publishedAt) : t('card.readArrow')}
                   </span>
                 </button>
               );
@@ -311,7 +316,7 @@ export function FeedCard({ item, onChange }: { item: FeedItem; onChange: (patch:
               </span>
             ))}
             {item.genres.length > 2 && (
-              <span className="rounded bg-neutral-800/60 px-1 py-0.5 text-[10px] text-neutral-500">
+              <span className="rounded bg-neutral-800/60 px-1.5 py-0.5 text-[10px] text-neutral-500">
                 +{item.genres.length - 2}
               </span>
             )}
@@ -327,7 +332,7 @@ export function FeedCard({ item, onChange }: { item: FeedItem; onChange: (patch:
               className="btn w-full justify-center border-emerald-500/30 bg-emerald-950/30 py-1 text-xs text-emerald-300 hover:border-emerald-500/50 hover:bg-emerald-900/40"
               onClick={open}
             >
-              ✓ Bookmarked
+              {t('card.bookmarked')}
             </button>
           ) : (
             <button
@@ -336,7 +341,7 @@ export function FeedCard({ item, onChange }: { item: FeedItem; onChange: (patch:
               disabled={busy}
               onClick={bookmark}
             >
-              + Bookmark
+              {t('card.bookmark')}
             </button>
           )}
         </div>
