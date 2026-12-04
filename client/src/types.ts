@@ -31,6 +31,7 @@ export interface Series {
   id: number;
   sourceId: string;
   sourceName: string;
+  sourceLang?: 'en' | 'fr';
   seriesKey: string;
   title: string;
   aliases: string[];
@@ -76,6 +77,7 @@ export interface Chapter {
 export interface FeedItem {
   sourceId: string;
   sourceName: string;
+  sourceLang?: 'en' | 'fr';
   seriesKey: string;
   title: string;
   altTitles?: string[];
@@ -102,6 +104,7 @@ export interface FeedItem {
 export interface SourceInfo {
   id: string;
   name: string;
+  lang?: 'en' | 'fr';
   tier: 'primary' | 'extra';
   hidden: boolean;
   enabled: boolean;

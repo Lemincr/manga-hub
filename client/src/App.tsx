@@ -4,17 +4,19 @@ import Browse from './pages/Browse';
 import SeriesPage from './pages/SeriesPage';
 import Reader from './pages/Reader';
 import Settings from './pages/Settings';
+import { LangProvider, useLang } from './i18n';
 
-const links = [
-  ['/', 'Library'],
-  ['/browse', 'Browse'],
-  ['/settings', 'Preferences'],
-] as const;
-
-export default function App() {
+function AppShell() {
   const loc = useLocation();
   const nav = useNavigate();
+  const { t } = useLang();
   const reading = loc.pathname.startsWith('/read/');
+
+  const links = [
+    ['/', t('nav.library')],
+    ['/browse', t('nav.browse')],
+    ['/settings', t('nav.preferences')],
+  ] as const;
 
   const goBack = () => {
     const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
@@ -33,13 +35,13 @@ export default function App() {
             <button
               type="button"
               onClick={goBack}
-              title="Go Back (History)"
+              title={t('nav.backTitle')}
               className="mr-1 inline-flex items-center gap-1 rounded-lg border border-neutral-800 bg-neutral-900/90 px-2.5 py-1.5 text-xs font-medium text-neutral-300 transition hover:border-neutral-700 hover:bg-neutral-800 hover:text-white active:scale-95"
             >
               <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
               </svg>
-              <span>Back</span>
+              <span>{t('nav.back')}</span>
             </button>
 
             <NavLink to="/" className="mr-4 flex items-center gap-2.5 text-lg font-bold tracking-tight text-white">
@@ -86,5 +88,13 @@ export default function App() {
         />
       </Routes>
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <LangProvider>
+      <AppShell />
+    </LangProvider>
   );
 }
