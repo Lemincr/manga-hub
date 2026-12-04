@@ -38,7 +38,8 @@ Write-Host ("Authenticode (CA PFX): " + $sig.Status + " (" + $cert.Thumbprint + 
 `
     : `
 $ErrorActionPreference = 'Stop'
-$cert = Get-ChildItem Cert:\\CurrentUser\\My -CodeSigningCert | Where-Object { $_.Subject -eq 'CN=Manga Hub' } | Select-Object -First 1
+Import-Module Microsoft.PowerShell.Security -ErrorAction SilentlyContinue
+$cert = Get-ChildItem -Path 'Cert:\\CurrentUser\\My' -ErrorAction SilentlyContinue | Where-Object { $_.Subject -eq 'CN=Manga Hub' -and $_.HasPrivateKey } | Select-Object -First 1
 if (-not $cert) {
   $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Manga Hub' -CertStoreLocation 'Cert:\\CurrentUser\\My' -NotAfter (Get-Date).AddYears(5)
 }
