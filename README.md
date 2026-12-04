@@ -53,3 +53,12 @@ Some scanlation sites enable temporary Cloudflare browser challenges. When that 
 
 ### I found a broken source or bug. Where do I report it?
 Open an issue on the **[Issues](../../issues)** tab with the source name and series title.
+
+---
+
+## Code Signing Policy
+
+Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+- **Privacy:** Manga Hub does not collect, transmit, or share any personal data or telemetry. All library data, reading progress, and cached images are stored locally on the user's machine.
+- **Build & Approval:** Official Windows releases are built directly from this public repository via GitHub Actions and reviewed by the repository maintainer (`Lemincr`) before signing and publication.
