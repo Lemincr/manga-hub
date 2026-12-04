@@ -4,6 +4,8 @@ using System.Drawing;
 using System.IO;
 using System.Net.Http;
 using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -12,8 +14,8 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Local desktop tracker and chapter reader for manga, manhwa, and manhua")]
 [assembly: AssemblyProduct("Manga Hub")]
 [assembly: AssemblyCompany("Manga Hub")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.0.1.0")]
+[assembly: AssemblyFileVersion("1.0.1.0")]
 
 namespace MangaHubDesktop
 {
@@ -23,17 +25,74 @@ namespace MangaHubDesktop
         private static volatile bool shuttingDown = false;
         private static readonly object procLock = new object();
 
+        private const int WM_SETICON = 0x0080;
+        private const int ICON_SMALL = 0;
+        private const int ICON_BIG = 1;
+        private const int SM_CXICON = 11;
+        private const int SM_CXSMICON = 49;
+
+        private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        private static extern bool IsWindowVisible(IntPtr hWnd);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
+
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr hWnd, int Msg, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        private static extern int GetSystemMetrics(int nIndex);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern uint PrivateExtractIcons(
+            string szFileName,
+            int nIconIndex,
+            int cxIcon,
+            int cyIcon,
+            IntPtr[] phicon,
+            uint[] piconid,
+            uint nIcons,
+            uint flags
+        );
+
+        [DllImport("user32.dll")]
+        private static extern bool DestroyIcon(IntPtr hIcon);
+
         [STAThread]
-        static void Main()
+        static void Main(string[] args)
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
             string appDir = AppDomain.CurrentDomain.BaseDirectory;
-            string dataDir = Path.Combine(appDir, "data");
+            string envDataDir = Environment.GetEnvironmentVariable("DATA_DIR");
+            string dataDir = !string.IsNullOrWhiteSpace(envDataDir)
+                ? Path.GetFullPath(envDataDir)
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MangaHub");
             Directory.CreateDirectory(dataDir);
+            if (string.IsNullOrWhiteSpace(envDataDir))
+            {
+                MigrateLegacyData(appDir, dataDir);
+            }
 
             int port = 3001;
+            int envPort;
+            if (int.TryParse(Environment.GetEnvironmentVariable("PORT"), out envPort) && envPort > 0)
+                port = envPort;
+            foreach (string a in args)
+            {
+                int argPort;
+                if (a.StartsWith("--port=") && int.TryParse(a.Substring(7), out argPort) && argPort > 0)
+                    port = argPort;
+            }
             string url = "http://127.0.0.1:" + port;
 
             if (!IsServerAlive(url))
@@ -75,6 +134,7 @@ namespace MangaHubDesktop
             Process uiProc = LaunchAppWindow(url, dataDir);
             if (uiProc != null)
             {
+                StartTaskbarIconFixer(uiProc);
                 try { uiProc.WaitForExit(); } catch { }
             }
             else
@@ -142,11 +202,44 @@ namespace MangaHubDesktop
                 serverProc = StartBackend(nodeExe, serverArgs, appDir, dataDir, port);
                 if (WaitForServer(url, timeoutMs)) return true;
 
-                string tail = ReadLastLogLines(Path.Combine(dataDir, "server.log"), 8);
+                string logPath = Path.Combine(dataDir, "server.log");
+                string tail = ReadLastLogLines(logPath, 8);
                 errorMsg = "Manga Hub backend did not respond on " + url + "." +
-                    (string.IsNullOrEmpty(tail) ? "" : "\n\nRecent log (data\\server.log):\n" + tail);
+                    (string.IsNullOrEmpty(tail) ? "" : "\n\nRecent log (" + logPath + "):\n" + tail);
                 return false;
             }
+        }
+
+        static void MigrateLegacyData(string appDir, string dataDir)
+        {
+            try
+            {
+                string targetDb = Path.Combine(dataDir, "manga.db");
+                if (File.Exists(targetDb)) return;
+
+                string legacyDir = Path.Combine(appDir, "data");
+                string legacyDb = Path.Combine(legacyDir, "manga.db");
+                if (!File.Exists(legacyDb)) return;
+
+                foreach (string name in new[] { "manga.db", "manga.db-wal", "manga.db-shm" })
+                {
+                    string src = Path.Combine(legacyDir, name);
+                    if (File.Exists(src)) File.Copy(src, Path.Combine(dataDir, name), false);
+                }
+
+                string legacyImg = Path.Combine(legacyDir, "img-cache");
+                if (Directory.Exists(legacyImg))
+                {
+                    string targetImg = Path.Combine(dataDir, "img-cache");
+                    Directory.CreateDirectory(targetImg);
+                    foreach (string file in Directory.GetFiles(legacyImg))
+                    {
+                        string dst = Path.Combine(targetImg, Path.GetFileName(file));
+                        if (!File.Exists(dst)) File.Copy(file, dst, false);
+                    }
+                }
+            }
+            catch { }
         }
 
         static string FindNodeExe()
@@ -280,6 +373,80 @@ namespace MangaHubDesktop
                 UseShellExecute = false,
             };
             return Process.Start(psi);
+        }
+
+        /// <summary>
+        /// Chromium --app windows upscale a 16x16 favicon for the Windows taskbar icon, making it blurry.
+        /// Extract exact native-DPI icons from MangaHub.exe and apply them via WM_SETICON to the app window.
+        /// </summary>
+        static void StartTaskbarIconFixer(Process uiProc)
+        {
+            var t = new Thread(() =>
+            {
+                IntPtr hBig = IntPtr.Zero;
+                IntPtr hSmall = IntPtr.Zero;
+                try
+                {
+                    int bigSize = Math.Max(48, GetSystemMetrics(SM_CXICON));
+                    int smallSize = Math.Max(24, GetSystemMetrics(SM_CXSMICON));
+                    string exePath = Application.ExecutablePath;
+                    var bigArr = new IntPtr[1];
+                    var smallArr = new IntPtr[1];
+                    var ids = new uint[1];
+                    if (PrivateExtractIcons(exePath, 0, bigSize, bigSize, bigArr, ids, 1, 0) > 0)
+                        hBig = bigArr[0];
+                    if (PrivateExtractIcons(exePath, 0, smallSize, smallSize, smallArr, ids, 1, 0) > 0)
+                        hSmall = smallArr[0];
+                    if (hBig == IntPtr.Zero && hSmall == IntPtr.Zero) return;
+
+                    uint targetPid = (uint)uiProc.Id;
+                    // Apply repeatedly during startup & after page load so Chromium's favicon load doesn't overwrite it
+                    int[] delaysMs = { 250, 400, 600, 900, 1200, 2000, 3000 };
+                    foreach (int d in delaysMs)
+                    {
+                        Thread.Sleep(d);
+                        if (shuttingDown || uiProc.HasExited) return;
+                        ApplyIconToAppWindows(targetPid, hBig, hSmall);
+                    }
+                    // Keep checking periodically in case navigation triggers a favicon refresh
+                    while (!shuttingDown && !uiProc.HasExited)
+                    {
+                        Thread.Sleep(3000);
+                        if (shuttingDown || uiProc.HasExited) break;
+                        ApplyIconToAppWindows(targetPid, hBig, hSmall);
+                    }
+                }
+                catch { }
+                finally
+                {
+                    if (hBig != IntPtr.Zero) DestroyIcon(hBig);
+                    if (hSmall != IntPtr.Zero) DestroyIcon(hSmall);
+                }
+            })
+            {
+                IsBackground = true,
+                Name = "MangaHubTaskbarIconFixer"
+            };
+            t.Start();
+        }
+
+        static void ApplyIconToAppWindows(uint targetPid, IntPtr hBig, IntPtr hSmall)
+        {
+            EnumWindows((hWnd, lParam) =>
+            {
+                if (!IsWindowVisible(hWnd)) return true;
+                uint pid;
+                GetWindowThreadProcessId(hWnd, out pid);
+                var sb = new StringBuilder(256);
+                GetWindowText(hWnd, sb, sb.Capacity);
+                string title = sb.ToString();
+                if (pid == targetPid || title.IndexOf("Manga Hub", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    if (hBig != IntPtr.Zero) SendMessage(hWnd, WM_SETICON, (IntPtr)ICON_BIG, hBig);
+                    if (hSmall != IntPtr.Zero) SendMessage(hWnd, WM_SETICON, (IntPtr)ICON_SMALL, hSmall);
+                }
+                return true;
+            }, IntPtr.Zero);
         }
 
         static void RunTrayLoop(string url, string dataDir)

@@ -16,20 +16,28 @@ if (!csc) {
   throw new Error('Could not find Windows .NET csc.exe compiler.');
 }
 
-// 1) Generate multi-resolution icon.ico and icon.png
+// 1) Generate multi-resolution icon.ico and crisp taskbar PNGs
 const genExe = path.join(root, 'desktop', 'gen-icon.exe');
 const genCs = path.join(root, 'desktop', 'GenerateIcon.cs');
-const outPng = path.join(root, 'client', 'public', 'icon.png');
+const publicDir = path.join(root, 'client', 'public');
 const outIco = path.join(root, 'desktop', 'icon.ico');
-const publicIco = path.join(root, 'client', 'public', 'favicon.ico');
+const publicIco = path.join(publicDir, 'favicon.ico');
 
 execFileSync(csc, ['/nologo', '/optimize+', `/out:${genExe}`, '/r:System.dll', '/r:System.Drawing.dll', genCs], {
   stdio: 'inherit',
 });
-execFileSync(genExe, [outPng, outIco], { stdio: 'inherit' });
+execFileSync(genExe, [publicDir, outIco], { stdio: 'inherit' });
 fs.copyFileSync(outIco, publicIco);
 fs.rmSync(genExe, { force: true });
-console.log(`Generated icon assets → ${outIco}, ${outPng}, ${publicIco}`);
+console.log(`Generated crisp icon assets → ${outIco} + PNGs in ${publicDir}`);
+
+// 1b) Build frontend client (after icon generation so updated PNGs & manifest are copied to client/dist)
+const viteBin = path.join(root, 'node_modules', 'vite', 'bin', 'vite.js');
+if (fs.existsSync(viteBin)) {
+  execFileSync(process.execPath, [viteBin, 'build', path.join(root, 'client')], { stdio: 'inherit' });
+} else {
+  execFileSync('npx', ['vite', 'build', 'client'], { cwd: root, stdio: 'inherit', shell: true });
+}
 
 // 2) Bundle backend into a self-contained ESM file (zero node_modules required at runtime)
 const distDir = path.join(root, 'dist');
