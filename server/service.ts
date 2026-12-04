@@ -88,6 +88,7 @@ export function shapeSeries(s: any) {
     id: s.id,
     sourceId: s.source_id,
     sourceName: getSource(s.source_id).name,
+    sourceLang: getSource(s.source_id).lang,
     seriesKey: s.series_key,
     title: s.title,
     aliases: json(s.aliases),

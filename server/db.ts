@@ -5,9 +5,38 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.resolve(here, '..');
-export const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(ROOT, 'data');
+export const DATA_DIR = process.env.DATA_DIR
+  ? path.resolve(process.env.DATA_DIR)
+  : process.env.APPDATA
+    ? path.join(process.env.APPDATA, 'MangaHub')
+    : path.join(ROOT, 'data');
 export const IMG_DIR = path.join(DATA_DIR, 'img-cache');
 fs.mkdirSync(IMG_DIR, { recursive: true });
+
+// One-time migration from legacy portable <appDir>/data/ into %APPDATA%/MangaHub
+const legacyDataDir = path.join(ROOT, 'data');
+if (!process.env.DATA_DIR && path.resolve(legacyDataDir) !== path.resolve(DATA_DIR)) {
+  const targetDb = path.join(DATA_DIR, 'manga.db');
+  const legacyDb = path.join(legacyDataDir, 'manga.db');
+  if (!fs.existsSync(targetDb) && fs.existsSync(legacyDb)) {
+    try {
+      for (const name of ['manga.db', 'manga.db-wal', 'manga.db-shm']) {
+        const srcFile = path.join(legacyDataDir, name);
+        if (fs.existsSync(srcFile)) fs.copyFileSync(srcFile, path.join(DATA_DIR, name));
+      }
+      const legacyImg = path.join(legacyDataDir, 'img-cache');
+      if (fs.existsSync(legacyImg)) {
+        for (const f of fs.readdirSync(legacyImg)) {
+          const dst = path.join(IMG_DIR, f);
+          if (!fs.existsSync(dst)) fs.copyFileSync(path.join(legacyImg, f), dst);
+        }
+      }
+      console.log(`[db] Migrated library from ${legacyDataDir} -> ${DATA_DIR}`);
+    } catch (err) {
+      console.warn('[db] Legacy migration warning:', err);
+    }
+  }
+}
 
 const EMBEDDED_SCHEMA = `
 CREATE TABLE IF NOT EXISTS series (

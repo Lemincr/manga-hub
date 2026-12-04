@@ -4,7 +4,7 @@ import dns from 'node:dns/promises';
 import net from 'node:net';
 import fs from 'node:fs';
 import path from 'node:path';
-import { all, get, run, tx, IMG_DIR } from './db.js';
+import { all, get, run, tx, IMG_DIR, DATA_DIR } from './db.js';
 import { getAllSettings, setSettings, getSetting, DEFAULTS } from './settings.js';
 import { sources, getSource } from './sources/index.js';
 import { cacheClear, cacheGet, cacheSet, cachePrune, resetBlock } from './http.js';
@@ -43,19 +43,30 @@ const SOURCE_PRIORITY: Record<string, number> = {
   mangakakalot: 9,
   batoTo: 10,
   reaperScans: 11,
+  // French sources
+  sushiScan: 1,
+  lelManga: 2,
+  mangaDexFr: 3,
 };
 const priorityOf = (sourceId: string) => SOURCE_PRIORITY[sourceId] ?? 99;
 
-const chosen = (q: unknown) => {
+const activeLanguage = (langOverride?: unknown): 'en' | 'fr' => {
+  if (langOverride === 'fr' || langOverride === 'en') return langOverride;
+  return getSetting<string>('ui.language') === 'fr' ? 'fr' : 'en';
+};
+
+const chosen = (q: unknown, langOverride?: unknown) => {
+  const lang = activeLanguage(langOverride);
   const ids = String(q ?? '').split(',').filter(Boolean);
-  if (!ids.length) return sources.filter((s) => s.enabled);
-  return sources.filter((s) => s.enabled && ids.includes(s.id) && !s.hiddenFromFilters);
+  if (!ids.length) return sources.filter((s) => s.enabled && s.lang === lang);
+  return sources.filter((s) => s.enabled && s.lang === lang && ids.includes(s.id) && !s.hiddenFromFilters);
 };
 
 // ---------------------------------------------------------------- sources & tags
 const sourceInfo = (s: (typeof sources)[number]) => ({
   id: s.id,
   name: s.name,
+  lang: s.lang,
   tier: s.tier,
   hidden: s.hiddenFromFilters,
   enabled: s.enabled,
@@ -194,6 +205,7 @@ const decorate = (sourceId: string, items: SeriesSummary[]) => {
       ...it,
       sourceId,
       sourceName: getSource(sourceId).name,
+      sourceLang: getSource(sourceId).lang,
       seriesId: row?.id ?? null,
       inLibrary: !!row?.in_library,
       libraryStatus: row?.library_status ?? null,
@@ -216,6 +228,7 @@ const decorate = (sourceId: string, items: SeriesSummary[]) => {
 export interface DeduplicatedItem {
   sourceId: string;
   sourceName: string;
+  sourceLang?: 'en' | 'fr';
   seriesKey: string;
   title: string;
   altTitles?: string[];
@@ -356,7 +369,7 @@ function matchesServerBrowseFilter(it: DeduplicatedItem, bq: BrowseQuery): boole
 // ---------------------------------------------------------------- discovery / search
 api.get('/discover', wrap(async (req, res) => {
   const bq = parseBrowseQuery(req.query);
-  const srcs = chosen(req.query.sources);
+  const srcs = chosen(req.query.sources, req.query.lang);
   const raw: any[] = [];
   const st: Record<string, any> = {};
   await Promise.all(
@@ -391,7 +404,7 @@ api.get('/discover', wrap(async (req, res) => {
 api.get('/search', wrap(async (req, res) => {
   const bq = parseBrowseQuery(req.query);
   if (!bq.q) return res.json({ items: [], results: {}, statuses: {} });
-  const srcs = chosen(req.query.sources);
+  const srcs = chosen(req.query.sources, req.query.lang);
   const results: Record<string, any[]> = {};
   const rawCounts: Record<string, { raw: number; relevant: number }> = {};
   const rawAll: any[] = [];
@@ -726,7 +739,8 @@ api.get('/img', async (req, res) => {
 
     // MangaDex CDN (uploads.mangadex.org / *.mangadex.network) redirects to /edge/challenge if
     // Referer: https://mangadex.org/ is sent with a browser UA. Omit Referer and use MangaHub UA.
-    const isMangaDexHost = /mangadex\.(org|network)$/i.test(u.hostname) || src?.id === 'mangaDex';
+    const isMangaDexHost =
+      /mangadex\.(org|network)$/i.test(u.hostname) || src?.id === 'mangaDex' || src?.id === 'mangaDexFr';
     const isAniListHost = /anilist\.co$/i.test(u.hostname);
 
     const buildHeaders = (urlObj: URL): Record<string, string> => {
@@ -784,6 +798,7 @@ api.get('/img', async (req, res) => {
 });
 
 // ---------------------------------------------------------------- settings / backup
+api.get('/info', (_req, res) => res.json({ version: '1.0.1', dataDir: DATA_DIR }));
 api.get('/settings', (_req, res) => res.json(getAllSettings()));
 api.put('/settings', (req, res) => {
   setSettings(req.body ?? {});

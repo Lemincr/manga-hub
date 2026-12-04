@@ -2,6 +2,7 @@ import { all, get, run } from './db.js';
 
 /** Every supported setting and its default. Source settings follow `source.<id>.<field>`. */
 export const DEFAULTS: Record<string, string | number | boolean> = {
+  'ui.language': 'en', // 'en' | 'fr'
   requestDelayMs: 800, // minimum gap between requests to the same host
   cacheTtlMinutes: 30, // HTTP cache lifetime for listing/search pages
   pollMinutes: 0, // background "check for new chapters" interval, 0 = off
@@ -15,7 +16,7 @@ export const DEFAULTS: Record<string, string | number | boolean> = {
   'source.kingOfShojo.enabled': true,
   'source.kingOfShojo.baseUrl': 'https://kingofshojo.com',
 
-  'source.manhuaUs.enabled': true,
+  'source.manhuaUs.enabled': false,
   'source.manhuaUs.baseUrl': 'https://manhuaus.com',
 
   // Extra sources: only used for "All sources" unless this is switched off.
@@ -47,6 +48,17 @@ export const DEFAULTS: Record<string, string | number | boolean> = {
   'source.reaperScans.enabled': false,
   'source.reaperScans.baseUrl': 'https://reaperscans.com',
   'source.reaperScans.apiUrl': 'https://api.reaperscans.com',
+
+  // French sources
+  'source.sushiScan.enabled': true,
+  'source.sushiScan.baseUrl': 'https://sushiscan.net',
+
+  'source.lelManga.enabled': true,
+  'source.lelManga.baseUrl': 'https://www.lelmanga.com',
+
+  'source.mangaDexFr.enabled': true,
+  'source.mangaDexFr.baseUrl': 'https://mangadex.org',
+  'source.mangaDexFr.apiUrl': 'https://api.mangadex.org',
 };
 
 export function getSetting<T extends string | number | boolean = any>(key: string): T {
