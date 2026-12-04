@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, isRecentChapterDate, proxied, timeAgo } from '../api';
+import { FrFlagBadge, useLang } from '../i18n';
 import { STATUS_LABELS, type LibStatus, type Series, type SourceInfo } from '../types';
 
 export default function Library() {
+  const { t, statusLabel } = useLang();
   const [items, setItems] = useState<Series[]>([]);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [status, setStatus] = useState<LibStatus | ''>('');
@@ -40,12 +42,9 @@ export default function Library() {
         lastResult: { checked: number; newChapters: number; errors: number; durationMs?: number };
       }>('/library/check');
       const x = r.lastResult;
-      const secs = x.durationMs ? ` in ${(x.durationMs / 1000).toFixed(1)}s` : '';
-      setMsg(
-        `Checked ${x.checked} series${secs} · ${x.newChapters} new chapter(s)${
-          x.errors ? ` · ${x.errors} failed (see series pages)` : ''
-        }`,
-      );
+      const secs = x.durationMs ? ` (${(x.durationMs / 1000).toFixed(1)}s)` : '';
+      const errors = x.errors ? t('lib.checkedErrors', { n: x.errors }) : '';
+      setMsg(t('lib.checkedMsg', { checked: x.checked, secs, newChapters: x.newChapters, errors }));
       await load();
     } catch (e) {
       setMsg((e as Error).message);
@@ -60,32 +59,31 @@ export default function Library() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-white">Library</h1>
-          <p className="text-xs text-neutral-400">
-            Series with fresh unread chapters (&lt; 1 week old) are prioritized first
-          </p>
+          <h1 className="text-xl font-bold tracking-tight text-white">{t('lib.title')}</h1>
+          <p className="text-xs text-neutral-400">{t('lib.subtitle')}</p>
         </div>
 
         <input
           className="input ml-auto w-60"
-          placeholder="Search titles & aliases…"
+          placeholder={t('lib.searchPlaceholder')}
           value={q}
           onChange={(e) => setQ(e.target.value)}
         />
         <select className="input" value={sort} onChange={(e) => setSort(e.target.value)}>
-          <option value="latest">Sort: New &amp; Latest updates</option>
-          <option value="unread">Sort: Unread count</option>
-          <option value="read">Sort: Recently read</option>
-          <option value="added">Sort: Date added</option>
-          <option value="title">Sort: Title (A–Z)</option>
+          <option value="latest">{t('lib.sortLatest')}</option>
+          <option value="unread">{t('lib.sortUnread')}</option>
+          <option value="read">{t('lib.sortRead')}</option>
+          <option value="added">{t('lib.sortAdded')}</option>
+          <option value="title">{t('lib.sortTitle')}</option>
         </select>
         <select className="input" value={source} onChange={(e) => setSource(e.target.value)}>
-          <option value="">All sources</option>
+          <option value="">{t('lib.allSources')}</option>
           {sources
-            .filter((s) => !s.hidden)
+            .filter((s) => !s.hidden && s.enabled)
             .map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
+                {s.lang === 'fr' ? ' (FR)' : ''}
               </option>
             ))}
         </select>
@@ -95,10 +93,10 @@ export default function Library() {
           className={`pill ${unreadOnly ? 'pill-active' : ''}`}
         >
           <span className={`h-2 w-2 rounded-full ${unreadOnly ? 'bg-violet-400' : 'bg-neutral-600'}`} />
-          Unread only
+          {t('lib.unreadOnly')}
         </button>
         <button className="btn btn-primary" onClick={check} disabled={checking}>
-          {checking ? 'Checking…' : '↻ Check for new chapters'}
+          {checking ? t('lib.checking') : t('lib.checkNew')}
         </button>
       </div>
 
@@ -110,11 +108,11 @@ export default function Library() {
 
       <div className="flex flex-wrap gap-2">
         <button className={`chip ${status === '' ? 'chip-on' : ''}`} onClick={() => setStatus('')}>
-          All ({total})
+          {t('lib.all')} ({total})
         </button>
         {(Object.keys(STATUS_LABELS) as LibStatus[]).map((s) => (
           <button key={s} className={`chip ${status === s ? 'chip-on' : ''}`} onClick={() => setStatus(s)}>
-            {STATUS_LABELS[s]} ({counts[s] ?? 0})
+            {statusLabel(s)} ({counts[s] ?? 0})
           </button>
         ))}
       </div>
@@ -122,9 +120,9 @@ export default function Library() {
       {!shown.length && (
         <div className="rounded-2xl border border-neutral-800/70 bg-neutral-900/40 py-16 text-center">
           <p className="text-sm text-neutral-400">
-            Nothing here yet. Discover and bookmark series from{' '}
+            {t('lib.emptyPrefix')}
             <Link className="font-semibold text-violet-400 underline hover:text-violet-300" to="/browse">
-              Browse
+              {t('nav.browse')}
             </Link>
             .
           </p>
@@ -156,24 +154,29 @@ export default function Library() {
                     className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                   />
                 ) : (
-                  <div className="grid h-full w-full place-items-center text-xs text-neutral-500">No Cover</div>
+                  <div className="grid h-full w-full place-items-center text-xs text-neutral-500">{t('lib.noCover')}</div>
                 )}
                 <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/85 via-black/30 to-transparent" />
-                <span className="absolute left-2 top-2 rounded-md bg-neutral-950/85 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-200 ring-1 ring-white/10 backdrop-blur-sm">
-                  {s.sourceName}
-                </span>
+
+                {/* Top-left: Source pill + small French flag badge on French series */}
+                <div className="absolute left-2 top-2 flex flex-col items-start gap-1">
+                  <span className="rounded-md bg-neutral-950/85 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-200 ring-1 ring-white/10 backdrop-blur-sm">
+                    {s.sourceName}
+                  </span>
+                  {s.sourceLang === 'fr' && <FrFlagBadge />}
+                </div>
 
                 {/* Top-right badges: NEW (<1wk unread) + total unread count */}
                 <div className="absolute right-2 top-2 flex flex-col items-end gap-1">
                   {hasNew && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-neutral-950 shadow-md shadow-emerald-950/70">
                       <span className="h-1.5 w-1.5 rounded-full bg-neutral-950 animate-pulse" />
-                      NEW {s.newUnreadCount && s.newUnreadCount > 1 ? `(${s.newUnreadCount})` : ''}
+                      {t('lib.new')} {s.newUnreadCount && s.newUnreadCount > 1 ? `(${s.newUnreadCount})` : ''}
                     </span>
                   )}
                   {s.unread > 0 && (
                     <span className="rounded-full bg-violet-600 px-2 py-0.5 text-[11px] font-bold text-white shadow-md shadow-violet-950/60">
-                      {s.unread} unread
+                      {s.unread} {t('lib.unread')}
                     </span>
                   )}
                 </div>
@@ -183,7 +186,7 @@ export default function Library() {
                     title={s.checkError}
                     className="absolute bottom-2 left-2 rounded-md bg-amber-600/90 px-1.5 py-0.5 text-[10px] font-semibold text-white"
                   >
-                    ⚠ Check failed
+                    {t('lib.checkFailed')}
                   </span>
                 )}
                 <div className="absolute inset-x-2 bottom-2 flex items-center justify-between text-[11px] font-medium text-neutral-200">
@@ -194,7 +197,7 @@ export default function Library() {
                   )}
                   {s.siteStatus && (
                     <span className="rounded bg-black/60 px-1.5 py-0.5 text-[10px] capitalize text-neutral-300 backdrop-blur-xs">
-                      {s.siteStatus}
+                      {t(`siteStatus.${s.siteStatus}`) !== `siteStatus.${s.siteStatus}` ? t(`siteStatus.${s.siteStatus}`) : s.siteStatus}
                     </span>
                   )}
                 </div>
@@ -220,7 +223,7 @@ export default function Library() {
                             : 'bg-neutral-500'
                       }`}
                     />
-                    {STATUS_LABELS[s.libraryStatus]}
+                    {statusLabel(s.libraryStatus)}
                   </span>
                   {s.unread > 0 ? (
                     <span
@@ -230,17 +233,17 @@ export default function Library() {
                           : 'border border-violet-500/35 bg-violet-950/40 text-violet-200'
                       }`}
                     >
-                      {s.unread} unread
+                      {s.unread} {t('lib.unread')}
                     </span>
                   ) : (
                     <span className="rounded-md border border-neutral-800/70 bg-neutral-900/50 px-2 py-0.5 text-[10px] font-medium text-neutral-500">
-                      Caught up
+                      {t('lib.caughtUp')}
                     </span>
                   )}
                 </div>
 
                 <div className="text-[11px] text-neutral-400">
-                  {s.lastReadNumber >= 0 ? `Read to Ch. ${s.lastReadNumber}` : 'Not started'}
+                  {s.lastReadNumber >= 0 ? t('lib.readTo', { n: s.lastReadNumber }) : t('lib.notStarted')}
                   {s.latestAt && <span className="text-neutral-500"> · {timeAgo(s.latestAt)}</span>}
                 </div>
 
@@ -272,12 +275,12 @@ export default function Library() {
                             <span className="truncate">{ch.title}</span>
                             {isNewCh && (
                               <span className="rounded bg-emerald-500 px-1 py-0.2 text-[9px] font-extrabold uppercase tracking-wider text-neutral-950">
-                                NEW
+                                {t('lib.new')}
                               </span>
                             )}
                           </span>
                           <span className="ml-1 shrink-0 text-[10px]">
-                            {ch.read ? '✓ Read' : ch.publishedAt ? timeAgo(ch.publishedAt) : 'Unread'}
+                            {ch.read ? t('lib.read') : ch.publishedAt ? timeAgo(ch.publishedAt) : t('lib.unreadShort')}
                           </span>
                         </Link>
                       );
@@ -290,7 +293,7 @@ export default function Library() {
                     to={`/read/${s.id}/${s.continueChapterId}`}
                     className="btn btn-primary mt-auto justify-center py-1 text-xs"
                   >
-                    {s.lastReadNumber >= 0 ? '▶ Continue' : '▶ Start reading'}
+                    {s.lastReadNumber >= 0 ? t('lib.continue') : t('lib.startReading')}
                   </Link>
                 )}
               </div>

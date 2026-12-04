@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api } from '../api';
+import { useLang } from '../i18n';
 import type { FeedItem } from '../types';
 import { FeedCard, SourceStatusBar } from '../components/Feed';
 import { SourceChips, useSources } from '../components/Sources';
@@ -7,80 +9,109 @@ import { SourceChips, useSources } from '../components/Sources';
 type SortKey = 'latest' | 'rating' | 'title' | 'chapters';
 type PopoverKey = 'sort' | 'status' | 'type' | 'genres' | 'creator' | 'minCh' | null;
 
-const SORT_LABELS: Record<SortKey, string> = {
-  latest: 'Latest Update',
-  rating: 'Popularity / Rating',
-  title: 'Title (A–Z)',
-  chapters: 'Chapter Count',
-};
-
+const SORT_KEYS: SortKey[] = ['latest', 'rating', 'title', 'chapters'];
 const STATUS_OPTIONS = ['Ongoing', 'Completed', 'Hiatus', 'Cancelled'] as const;
 const TYPE_OPTIONS = ['Manhwa', 'Manga', 'Manhua', 'Novel/Other'] as const;
 const MIN_CH_PRESETS = [0, 10, 25, 50, 100, 200] as const;
+const BROWSE_STATE_KEY = 'manga-hub-browse-state-v1';
 
 const COMMON_GENRES = [
-  'Action',
-  'Adventure',
-  "Boys' Love",
-  'Comedy',
-  'Crossdressing',
-  'Drama',
-  'Dungeons',
-  'Ecchi',
-  'Fantasy',
-  'Full Color',
-  'Genderswap',
-  "Girls' Love",
-  'Gore',
-  'Gyaru',
-  'Harem',
-  'Historical',
-  'Horror',
-  'Isekai',
-  'Josei',
-  'Magic',
-  'Martial Arts',
-  'Mature',
-  'Mecha',
-  'Medical',
-  'Military',
-  'Monster Girls',
-  'Monsters',
-  'Murim',
-  'Mystery',
-  'Necromancer',
-  'Overpowered',
-  'Post-Apocalyptic',
-  'Psychological',
-  'Regression',
-  'Reincarnation',
-  'Revenge',
-  'Reverse Harem',
-  'Romance',
-  'School Life',
-  'Sci-Fi',
-  'Seinen',
-  'Shoujo',
-  'Shounen',
-  'Slice of Life',
-  'Sports',
-  'Supernatural',
-  'Survival',
-  'System',
-  'Thriller',
-  'Time Travel',
-  'Tower',
-  'Tragedy',
-  'Transmigration',
-  'Vampires',
-  'Video Games',
-  'Villain',
-  'Villainess',
-  'Virtual Reality',
-  'Webtoon',
-  'Wuxia',
-  'Zombies',
+  'Action', 'Adventure', "Boys' Love", 'Comedy', 'Crossdressing', 'Drama', 'Dungeons', 'Ecchi', 'Fantasy',
+  'Full Color', 'Genderswap', "Girls' Love", 'Gore', 'Gyaru', 'Harem', 'Historical', 'Horror', 'Isekai',
+  'Josei', 'Magic', 'Martial Arts', 'Mature', 'Mecha', 'Medical', 'Military', 'Monster Girls', 'Monsters',
+  'Murim', 'Mystery', 'Necromancer', 'Overpowered', 'Post-Apocalyptic', 'Psychological', 'Regression',
+  'Reincarnation', 'Revenge', 'Reverse Harem', 'Romance', 'School Life', 'Sci-Fi', 'Seinen', 'Shoujo',
+  'Shounen', 'Slice of Life', 'Sports', 'Supernatural', 'Survival', 'System', 'Thriller', 'Time Travel',
+  'Tower', 'Tragedy', 'Transmigration', 'Vampires', 'Video Games', 'Villain', 'Villainess', 'Virtual Reality',
+  'Webtoon', 'Wuxia', 'Zombies',
 ];
+
+interface PersistedBrowseState {
+  query: string;
+  selectedSources: string[] | null;
+  sort: SortKey;
+  statusFilter: string[];
+  typeFilter: string[];
+  genreInclude: string[];
+  genreExclude: string[];
+  creatorFilter: string;
+  minChapters: number;
+  hideBookmarked: boolean;
+  lang: 'en' | 'fr';
+}
+
+const splitParam = (v: string | null): string[] =>
+  v ? v.split(',').map((s) => s.trim()).filter(Boolean) : [];
+
+function readInitialBrowseState(sp: URLSearchParams, currentLang: 'en' | 'fr'): PersistedBrowseState {
+  const hasUrlState =
+    sp.has('q') ||
+    sp.has('sources') ||
+    sp.has('sort') ||
+    sp.has('status') ||
+    sp.has('type') ||
+    sp.has('genresInclude') ||
+    sp.has('genresExclude') ||
+    sp.has('creator') ||
+    sp.has('minCh') ||
+    sp.has('hideBookmarked');
+
+  if (hasUrlState) {
+    const rawSort = sp.get('sort') as SortKey | null;
+    const srcArr = splitParam(sp.get('sources'));
+    return {
+      query: sp.get('q') ?? '',
+      selectedSources: srcArr.length ? srcArr : null,
+      sort: rawSort && SORT_KEYS.includes(rawSort) ? rawSort : 'latest',
+      statusFilter: splitParam(sp.get('status')),
+      typeFilter: splitParam(sp.get('type')),
+      genreInclude: splitParam(sp.get('genresInclude')),
+      genreExclude: splitParam(sp.get('genresExclude')),
+      creatorFilter: sp.get('creator') ?? '',
+      minChapters: Math.max(0, Number(sp.get('minCh')) || 0),
+      hideBookmarked: sp.get('hideBookmarked') === '1',
+      lang: currentLang,
+    };
+  }
+
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(BROWSE_STATE_KEY) ?? 'null') as Partial<PersistedBrowseState> | null;
+    if (saved) {
+      return {
+        query: typeof saved.query === 'string' ? saved.query : '',
+        selectedSources:
+          saved.lang === currentLang && Array.isArray(saved.selectedSources) && saved.selectedSources.length
+            ? saved.selectedSources
+            : null,
+        sort: saved.sort && SORT_KEYS.includes(saved.sort) ? saved.sort : 'latest',
+        statusFilter: Array.isArray(saved.statusFilter) ? saved.statusFilter : [],
+        typeFilter: Array.isArray(saved.typeFilter) ? saved.typeFilter : [],
+        genreInclude: Array.isArray(saved.genreInclude) ? saved.genreInclude : [],
+        genreExclude: Array.isArray(saved.genreExclude) ? saved.genreExclude : [],
+        creatorFilter: typeof saved.creatorFilter === 'string' ? saved.creatorFilter : '',
+        minChapters: Math.max(0, Number(saved.minChapters) || 0),
+        hideBookmarked: !!saved.hideBookmarked,
+        lang: currentLang,
+      };
+    }
+  } catch {
+    /* ignore */
+  }
+
+  return {
+    query: '',
+    selectedSources: null,
+    sort: 'latest',
+    statusFilter: [],
+    typeFilter: [],
+    genreInclude: [],
+    genreExclude: [],
+    creatorFilter: '',
+    minChapters: 0,
+    hideBookmarked: false,
+    lang: currentLang,
+  };
+}
 
 function extractChapterNumber(it: FeedItem): number {
   if (it.chapterCount != null && !Number.isNaN(Number(it.chapterCount))) return Number(it.chapterCount);
@@ -99,11 +130,18 @@ function normTitle(s: string | undefined | null): string {
 }
 
 export default function Browse() {
-  const sources = useSources();
-  // null = "All sources" (queries primary + extra sources)
-  const [selectedSources, setSelectedSources] = useState<string[] | null>(null);
-  const [query, setQuery] = useState('');
-  const [activeQuery, setActiveQuery] = useState('');
+  const { lang, t } = useLang();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialRef = useRef<PersistedBrowseState | null>(null);
+  if (!initialRef.current) {
+    initialRef.current = readInitialBrowseState(searchParams, lang);
+  }
+  const init = initialRef.current;
+
+  const sources = useSources(lang);
+  const [selectedSources, setSelectedSources] = useState<string[] | null>(init.selectedSources);
+  const [query, setQuery] = useState(init.query);
+  const [activeQuery, setActiveQuery] = useState(init.query.trim());
   const [items, setItems] = useState<FeedItem[]>([]);
   const [statuses, setStatuses] = useState<Record<string, { ok: boolean; message?: string }>>({});
   const [page, setPage] = useState(1);
@@ -113,19 +151,80 @@ export default function Browse() {
 
   // Pill filter states
   const [openPop, setOpenPop] = useState<PopoverKey>(null);
-  const [sort, setSort] = useState<SortKey>('latest');
-  const [statusFilter, setStatusFilter] = useState<string[]>([]);
-  const [typeFilter, setTypeFilter] = useState<string[]>([]);
-  const [genreInclude, setGenreInclude] = useState<string[]>([]);
-  const [genreExclude, setGenreExclude] = useState<string[]>([]);
+  const [sort, setSort] = useState<SortKey>(init.sort);
+  const [statusFilter, setStatusFilter] = useState<string[]>(init.statusFilter);
+  const [typeFilter, setTypeFilter] = useState<string[]>(init.typeFilter);
+  const [genreInclude, setGenreInclude] = useState<string[]>(init.genreInclude);
+  const [genreExclude, setGenreExclude] = useState<string[]>(init.genreExclude);
   const [genreQuery, setGenreQuery] = useState('');
-  const [creatorFilter, setCreatorFilter] = useState('');
-  const [minChapters, setMinChapters] = useState<number>(0);
-  const [hideBookmarked, setHideBookmarked] = useState(false);
+  const [creatorFilter, setCreatorFilter] = useState(init.creatorFilter);
+  const [minChapters, setMinChapters] = useState<number>(init.minChapters);
+  const [hideBookmarked, setHideBookmarked] = useState(init.hideBookmarked);
 
   const barRef = useRef<HTMLDivElement>(null);
   const reqSeq = useRef(0);
+  const prevLangRef = useRef(lang);
   const names = useMemo(() => Object.fromEntries(sources.map((s) => [s.id, s.name])), [sources]);
+
+  // Reset source selection when switching language (EN <-> FR)
+  useEffect(() => {
+    if (prevLangRef.current !== lang) {
+      prevLangRef.current = lang;
+      setSelectedSources(null);
+    }
+  }, [lang]);
+
+  // Persist active Browse filters into URL search params + sessionStorage so clicking Back restores everything
+  useEffect(() => {
+    const nextParams = new URLSearchParams();
+    if (activeQuery) nextParams.set('q', activeQuery);
+    if (selectedSources && selectedSources.length) nextParams.set('sources', selectedSources.join(','));
+    if (sort !== 'latest') nextParams.set('sort', sort);
+    if (statusFilter.length) nextParams.set('status', statusFilter.join(','));
+    if (typeFilter.length) nextParams.set('type', typeFilter.join(','));
+    if (genreInclude.length) nextParams.set('genresInclude', genreInclude.join(','));
+    if (genreExclude.length) nextParams.set('genresExclude', genreExclude.join(','));
+    if (creatorFilter.trim()) nextParams.set('creator', creatorFilter.trim());
+    if (minChapters > 0) nextParams.set('minCh', String(minChapters));
+    if (hideBookmarked) nextParams.set('hideBookmarked', '1');
+
+    if (nextParams.toString() !== searchParams.toString()) {
+      setSearchParams(nextParams, { replace: true });
+    }
+
+    try {
+      const snapshot: PersistedBrowseState = {
+        query: activeQuery,
+        selectedSources,
+        sort,
+        statusFilter,
+        typeFilter,
+        genreInclude,
+        genreExclude,
+        creatorFilter,
+        minChapters,
+        hideBookmarked,
+        lang,
+      };
+      sessionStorage.setItem(BROWSE_STATE_KEY, JSON.stringify(snapshot));
+    } catch {
+      /* ignore */
+    }
+  }, [
+    activeQuery,
+    selectedSources,
+    sort,
+    statusFilter,
+    typeFilter,
+    genreInclude,
+    genreExclude,
+    creatorFilter,
+    minChapters,
+    hideBookmarked,
+    lang,
+    searchParams,
+    setSearchParams,
+  ]);
 
   useEffect(() => {
     api
@@ -147,8 +246,8 @@ export default function Browse() {
 
   // Debounce search query so typing searches seamlessly
   useEffect(() => {
-    const t = window.setTimeout(() => setActiveQuery(query.trim()), 380);
-    return () => window.clearTimeout(t);
+    const tmr = window.setTimeout(() => setActiveQuery(query.trim()), 380);
+    return () => window.clearTimeout(tmr);
   }, [query]);
 
   // Filter predicate matching a single FeedItem against current pill filters
@@ -159,7 +258,7 @@ export default function Browse() {
         if (!it.status || !statusFilter.some((s) => s.toLowerCase() === it.status!.toLowerCase())) return false;
       }
       if (typeFilter.length > 0) {
-        if (!it.type || !typeFilter.some((t) => t.toLowerCase() === it.type!.toLowerCase())) return false;
+        if (!it.type || !typeFilter.some((tp) => tp.toLowerCase() === it.type!.toLowerCase())) return false;
       }
       if (genreInclude.length > 0) {
         const itemGenres = (it.genres ?? []).map((g) => g.toLowerCase());
@@ -192,8 +291,8 @@ export default function Browse() {
     for (let i = 0; i < out.length; i++) {
       const it = out[i];
       seenKeys.add(`${it.sourceId}:${it.seriesKey}`);
-      for (const t of [it.title, ...(it.altTitles ?? [])]) {
-        const nk = normTitle(t);
+      for (const title of [it.title, ...(it.altTitles ?? [])]) {
+        const nk = normTitle(title);
         if (nk.length >= 3 && !titleToIdx.has(nk)) titleToIdx.set(nk, i);
       }
     }
@@ -245,7 +344,7 @@ export default function Browse() {
 
   const buildQueryParams = useCallback(
     (p: number, ids: string[] | null, q: string) => {
-      const params = new URLSearchParams({ page: String(p), sort });
+      const params = new URLSearchParams({ page: String(p), sort, lang });
       if (ids !== null && ids.length) params.set('sources', ids.join(','));
       if (q) params.set('q', q);
       if (statusFilter.length) params.set('status', statusFilter.join(','));
@@ -255,14 +354,9 @@ export default function Browse() {
       if (creatorFilter.trim()) params.set('creator', creatorFilter.trim());
       return params.toString();
     },
-    [sort, statusFilter, typeFilter, genreInclude, genreExclude, creatorFilter],
+    [sort, lang, statusFilter, typeFilter, genreInclude, genreExclude, creatorFilter],
   );
 
-  /**
-   * Fetch pages from `/discover` or `/search`.
-   * When active filters are applied and a single page yields very few matching cards (< 12),
-   * automatically advances up to 2 more pages so "Load More" never stops prematurely.
-   */
   const load = useCallback(
     async (startPage: number, ids: string[] | null, q: string, append: boolean) => {
       if (ids !== null && !ids.length) return;
@@ -278,7 +372,6 @@ export default function Browse() {
           creatorFilter.trim() !== '' ||
           minChapters > 0;
 
-        // Only multi-hop when browsing latest feed with filters; when searching a title `q`, page 1 is authoritative
         const maxHops = !q && hasServerOrClientFilter ? 3 : 1;
         let currentPage = startPage;
         let collected: FeedItem[] = [];
@@ -326,11 +419,12 @@ export default function Browse() {
     ],
   );
 
-  // Trigger fresh load when sources, search query, or server-backed filters change
+  // Trigger fresh load when sources, language, search query, or server-backed filters change
   useEffect(() => {
     if (sources.length) void load(1, selectedSources, activeQuery, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
+    lang,
     sources.length,
     selectedSources === null ? 'ALL' : selectedSources.join(','),
     activeQuery,
@@ -341,7 +435,6 @@ export default function Browse() {
     sort,
   ]);
 
-  // Dynamic genre list combining server tag catalog + genres on loaded items
   const allGenres = useMemo(() => {
     const set = new Set<string>(serverTags);
     for (const it of items) {
@@ -388,14 +481,12 @@ export default function Browse() {
   const shown = useMemo(() => {
     const filtered = items.filter(matchesFilters);
     const copy = [...filtered];
-    // When searching for a title with default 'latest' sort, preserve server's relevance + source priority order
     if (activeQuery && sort === 'latest') return copy;
     copy.sort((a, b) => {
       if (sort === 'title') return a.title.localeCompare(b.title);
       if (sort === 'chapters') return extractChapterNumber(b) - extractChapterNumber(a);
       if (sort === 'rating')
         return (b.rating ?? 0) - (a.rating ?? 0) || extractChapterNumber(b) - extractChapterNumber(a);
-      // For 'latest', prioritize bookmarked series with new (<1 week) unread chapters, then any series with new (<1 week) chapters
       const aBookNew = a.inLibrary && a.hasNewUnread ? 1 : 0;
       const bBookNew = b.inLibrary && b.hasNewUnread ? 1 : 0;
       if (bBookNew !== aBookNew) return bBookNew - aBookNew;
@@ -409,16 +500,18 @@ export default function Browse() {
     return copy;
   }, [items, matchesFilters, sort, activeQuery]);
 
+  const sortLabel = (k: SortKey) => t(`browse.sort.${k}`);
+  const siteStatusLabel = (st: string) =>
+    t(`siteStatus.${st}`) !== `siteStatus.${st}` ? t(`siteStatus.${st}`) : st;
+
   return (
     <div className="space-y-4">
       {/* Top Row: Title, Unified Search Bar, and Refresh */}
       <div className="flex flex-wrap items-center gap-3">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-white">Browse</h1>
+          <h1 className="text-xl font-bold tracking-tight text-white">{t('browse.title')}</h1>
           <p className="text-xs text-neutral-400">
-            {activeQuery
-              ? `Searching "${activeQuery}" across sources (deduplicated by priority)`
-              : 'Latest updates & discovery across sources'}
+            {activeQuery ? t('browse.searchingSub', { q: activeQuery }) : t('browse.latestSub')}
           </p>
         </div>
 
@@ -440,7 +533,7 @@ export default function Browse() {
           </span>
           <input
             className="input w-full pl-9 pr-20"
-            placeholder="Search series title across sources…"
+            placeholder={t('browse.searchPlaceholder')}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -453,7 +546,7 @@ export default function Browse() {
               }}
               className="absolute inset-y-1 right-1.5 rounded-md px-2 text-xs text-neutral-400 hover:bg-neutral-800 hover:text-white"
             >
-              Clear
+              {t('browse.clear')}
             </button>
           )}
         </form>
@@ -464,18 +557,18 @@ export default function Browse() {
           disabled={loading}
           onClick={() => load(1, selectedSources, activeQuery, false)}
         >
-          ↻ Refresh
+          {t('browse.refresh')}
         </button>
       </div>
 
-      {/* Source Filter Chips (Primary sources + All Sources) */}
+      {/* Source Filter Chips (filtered by active language) */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-neutral-800/80 bg-neutral-900/50 px-3.5 py-2.5">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="mr-1 text-xs font-medium text-neutral-400">Sources:</span>
+          <span className="mr-1 text-xs font-medium text-neutral-400">{t('browse.sources')}</span>
           <SourceChips sources={sources} selected={selectedSources} onChange={setSelectedSources} />
         </div>
         <span className="text-xs text-neutral-500">
-          Showing <strong className="text-neutral-200">{shown.length}</strong> of {items.length} unique series
+          {t('browse.showing', { shown: shown.length, total: items.length })}
         </span>
       </div>
 
@@ -497,12 +590,12 @@ export default function Browse() {
             >
               <path strokeLinecap="round" strokeLinejoin="round" d="M3 4h13M3 8h9m-9 4h6m4 0l4-4m0 0l4 4m-4-4v12" />
             </svg>
-            <span>{SORT_LABELS[sort]}</span>
+            <span>{sortLabel(sort)}</span>
             <span className="text-[10px] opacity-60">▾</span>
           </button>
           {openPop === 'sort' && (
             <div className="absolute left-0 top-full z-30 mt-1.5 w-48 rounded-xl border border-neutral-800 bg-neutral-900 p-1.5 shadow-2xl">
-              {(Object.keys(SORT_LABELS) as SortKey[]).map((k) => (
+              {SORT_KEYS.map((k) => (
                 <button
                   key={k}
                   type="button"
@@ -516,7 +609,7 @@ export default function Browse() {
                       : 'text-neutral-300 hover:bg-neutral-800'
                   }`}
                 >
-                  <span>{SORT_LABELS[k]}</span>
+                  <span>{sortLabel(k)}</span>
                   {sort === k && <span>✓</span>}
                 </button>
               ))}
@@ -531,17 +624,17 @@ export default function Browse() {
             onClick={() => setOpenPop(openPop === 'status' ? null : 'status')}
             className={`pill ${statusFilter.length ? 'pill-active' : ''}`}
           >
-            <span>+ Status</span>
+            <span>{t('browse.filter.status')}</span>
             {statusFilter.length > 0 && (
               <span className="rounded-full bg-violet-500/30 px-1.5 py-0.2 text-[10px] font-semibold text-violet-200">
-                {statusFilter.join(', ')}
+                {statusFilter.map(siteStatusLabel).join(', ')}
               </span>
             )}
           </button>
           {openPop === 'status' && (
             <div className="absolute left-0 top-full z-30 mt-1.5 w-48 rounded-xl border border-neutral-800 bg-neutral-900 p-2 shadow-2xl">
               <div className="mb-1 px-2 text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
-                Series Status
+                {t('browse.filter.seriesStatus')}
               </div>
               {STATUS_OPTIONS.map((st) => {
                 const active = statusFilter.includes(st);
@@ -554,7 +647,7 @@ export default function Browse() {
                       active ? 'bg-violet-600/25 font-medium text-violet-200' : 'text-neutral-300 hover:bg-neutral-800'
                     }`}
                   >
-                    <span>{st}</span>
+                    <span>{siteStatusLabel(st)}</span>
                     <span
                       className={`h-3.5 w-3.5 rounded border text-center text-[10px] leading-3 ${
                         active ? 'border-violet-400 bg-violet-600 text-white' : 'border-neutral-700'
@@ -576,7 +669,7 @@ export default function Browse() {
             onClick={() => setOpenPop(openPop === 'type' ? null : 'type')}
             className={`pill ${typeFilter.length ? 'pill-active' : ''}`}
           >
-            <span>+ Type</span>
+            <span>{t('browse.filter.type')}</span>
             {typeFilter.length > 0 && (
               <span className="rounded-full bg-violet-500/30 px-1.5 py-0.2 text-[10px] font-semibold text-violet-200">
                 {typeFilter.join(', ')}
@@ -586,7 +679,7 @@ export default function Browse() {
           {openPop === 'type' && (
             <div className="absolute left-0 top-full z-30 mt-1.5 w-48 rounded-xl border border-neutral-800 bg-neutral-900 p-2 shadow-2xl">
               <div className="mb-1 px-2 text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
-                Format Type
+                {t('browse.filter.formatType')}
               </div>
               {TYPE_OPTIONS.map((tp) => {
                 const active = typeFilter.includes(tp);
@@ -614,14 +707,14 @@ export default function Browse() {
           )}
         </div>
 
-        {/* 4. + Genres Pill (Include / Exclude multi-select with search) */}
+        {/* 4. + Genres Pill */}
         <div className="relative">
           <button
             type="button"
             onClick={() => setOpenPop(openPop === 'genres' ? null : 'genres')}
             className={`pill ${genreInclude.length || genreExclude.length ? 'pill-active' : ''}`}
           >
-            <span>+ Genres</span>
+            <span>{t('browse.filter.genres')}</span>
             {(genreInclude.length > 0 || genreExclude.length > 0) && (
               <span className="rounded-full bg-violet-500/30 px-1.5 py-0.2 text-[10px] font-semibold text-violet-200">
                 {genreInclude.length ? `+${genreInclude.length}` : ''}
@@ -634,7 +727,7 @@ export default function Browse() {
             <div className="absolute left-0 top-full z-30 mt-1.5 w-96 rounded-xl border border-neutral-800 bg-neutral-900 p-3 shadow-2xl">
               <div className="mb-2 flex items-center justify-between text-[11px] text-neutral-400">
                 <span className="font-semibold uppercase tracking-wider">
-                  Genres ({allGenres.length}) · Click: +Include → -Exclude
+                  {t('browse.filter.genresHint', { n: allGenres.length })}
                 </span>
                 {(genreInclude.length > 0 || genreExclude.length > 0) && (
                   <button
@@ -645,13 +738,13 @@ export default function Browse() {
                     }}
                     className="text-violet-400 hover:underline"
                   >
-                    Reset
+                    {t('browse.filter.reset')}
                   </button>
                 )}
               </div>
               <input
                 className="input mb-2.5 w-full py-1 text-xs"
-                placeholder="Filter genre tags (e.g. Genderswap, Isekai, Murim)…"
+                placeholder={t('browse.filter.genrePlaceholder')}
                 value={genreQuery}
                 onChange={(e) => setGenreQuery(e.target.value)}
               />
@@ -690,7 +783,7 @@ export default function Browse() {
             onClick={() => setOpenPop(openPop === 'creator' ? null : 'creator')}
             className={`pill ${creatorFilter.trim() ? 'pill-active' : ''}`}
           >
-            <span>+ Creator</span>
+            <span>{t('browse.filter.creator')}</span>
             {creatorFilter.trim() && (
               <span className="max-w-28 truncate rounded-full bg-violet-500/30 px-1.5 py-0.2 text-[10px] font-semibold text-violet-200">
                 {creatorFilter.trim()}
@@ -700,12 +793,12 @@ export default function Browse() {
           {openPop === 'creator' && (
             <div className="absolute left-0 top-full z-30 mt-1.5 w-64 rounded-xl border border-neutral-800 bg-neutral-900 p-3 shadow-2xl">
               <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
-                Author / Artist
+                {t('browse.filter.authorArtist')}
               </div>
               <input
                 autoFocus
                 className="input w-full text-xs"
-                placeholder="Type author or studio name…"
+                placeholder={t('browse.filter.creatorPlaceholder')}
                 value={creatorFilter}
                 onChange={(e) => setCreatorFilter(e.target.value)}
               />
@@ -715,7 +808,7 @@ export default function Browse() {
                   onClick={() => setCreatorFilter('')}
                   className="mt-2 text-xs text-violet-400 hover:underline"
                 >
-                  Clear creator filter
+                  {t('browse.filter.clearCreator')}
                 </button>
               )}
             </div>
@@ -729,7 +822,7 @@ export default function Browse() {
             onClick={() => setOpenPop(openPop === 'minCh' ? null : 'minCh')}
             className={`pill ${minChapters > 0 ? 'pill-active' : ''}`}
           >
-            <span>+ Minimum Chapters</span>
+            <span>{t('browse.filter.minCh')}</span>
             {minChapters > 0 && (
               <span className="rounded-full bg-violet-500/30 px-1.5 py-0.2 text-[10px] font-semibold text-violet-200">
                 {minChapters}+
@@ -739,7 +832,7 @@ export default function Browse() {
           {openPop === 'minCh' && (
             <div className="absolute left-0 top-full z-30 mt-1.5 w-60 rounded-xl border border-neutral-800 bg-neutral-900 p-3 shadow-2xl">
               <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
-                Minimum Chapters
+                {t('browse.filter.minChTitle')}
               </div>
               <div className="mb-2.5 flex flex-wrap gap-1.5">
                 {MIN_CH_PRESETS.map((n) => (
@@ -756,12 +849,12 @@ export default function Browse() {
                         : 'border-neutral-800 bg-neutral-950 text-neutral-300 hover:border-neutral-700'
                     }`}
                   >
-                    {n === 0 ? 'Any' : `${n}+`}
+                    {n === 0 ? t('browse.filter.any') : `${n}+`}
                   </button>
                 ))}
               </div>
               <div className="flex items-center gap-2">
-                <span className="text-xs text-neutral-400">Custom:</span>
+                <span className="text-xs text-neutral-400">{t('browse.filter.custom')}</span>
                 <input
                   type="number"
                   min={0}
@@ -783,7 +876,7 @@ export default function Browse() {
           <span
             className={`inline-block h-2 w-2 rounded-full ${hideBookmarked ? 'bg-violet-400' : 'bg-neutral-600'}`}
           />
-          <span>Hide Bookmarked</span>
+          <span>{t('browse.filter.hideBookmarked')}</span>
         </button>
 
         {/* Clear All Button */}
@@ -793,7 +886,7 @@ export default function Browse() {
             onClick={clearAllFilters}
             className="ml-1 rounded-full px-2.5 py-1 text-xs font-medium text-violet-400 transition hover:bg-violet-950/40 hover:text-violet-200"
           >
-            ✕ Clear all
+            {t('browse.filter.clearAll')}
           </button>
         )}
       </div>
@@ -801,7 +894,7 @@ export default function Browse() {
       {/* Active Filter Chips Summary Row */}
       {hasActiveFilters && (
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
-          <span className="text-neutral-500">Active:</span>
+          <span className="text-neutral-500">{t('browse.active')}</span>
           {statusFilter.map((st) => (
             <button
               key={st}
@@ -809,7 +902,7 @@ export default function Browse() {
               onClick={() => setStatusFilter(toggleArr(statusFilter, st))}
               className="inline-flex items-center gap-1 rounded-md border border-violet-500/30 bg-violet-950/30 px-2 py-0.5 text-violet-200"
             >
-              Status: {st} <span className="opacity-60">×</span>
+              {t('browse.activeStatus', { v: siteStatusLabel(st) })} <span className="opacity-60">×</span>
             </button>
           ))}
           {typeFilter.map((tp) => (
@@ -819,7 +912,7 @@ export default function Browse() {
               onClick={() => setTypeFilter(toggleArr(typeFilter, tp))}
               className="inline-flex items-center gap-1 rounded-md border border-violet-500/30 bg-violet-950/30 px-2 py-0.5 text-violet-200"
             >
-              Type: {tp} <span className="opacity-60">×</span>
+              {t('browse.activeType', { v: tp })} <span className="opacity-60">×</span>
             </button>
           ))}
           {genreInclude.map((g) => (
@@ -848,7 +941,7 @@ export default function Browse() {
               onClick={() => setCreatorFilter('')}
               className="inline-flex items-center gap-1 rounded-md border border-violet-500/30 bg-violet-950/30 px-2 py-0.5 text-violet-200"
             >
-              Creator: {creatorFilter.trim()} <span className="opacity-60">×</span>
+              {t('browse.activeCreator', { v: creatorFilter.trim() })} <span className="opacity-60">×</span>
             </button>
           )}
           {minChapters > 0 && (
@@ -857,7 +950,7 @@ export default function Browse() {
               onClick={() => setMinChapters(0)}
               className="inline-flex items-center gap-1 rounded-md border border-violet-500/30 bg-violet-950/30 px-2 py-0.5 text-violet-200"
             >
-              {minChapters}+ chapters <span className="opacity-60">×</span>
+              {t('browse.activeChapters', { n: minChapters })} <span className="opacity-60">×</span>
             </button>
           )}
         </div>
@@ -878,13 +971,13 @@ export default function Browse() {
 
       {loading && (
         <div className="py-10 text-center text-sm text-neutral-400">
-          <span className="inline-block animate-pulse">Loading series from sources…</span>
+          <span className="inline-block animate-pulse">{t('browse.loading')}</span>
         </div>
       )}
 
       {!loading && !shown.length && (
         <div className="rounded-2xl border border-neutral-800/70 bg-neutral-900/40 py-14 text-center">
-          <p className="text-sm text-neutral-400">No series matched your current filters on page {page}.</p>
+          <p className="text-sm text-neutral-400">{t('browse.empty', { page })}</p>
           <div className="mt-3 flex justify-center gap-2">
             {hasMore && (
               <button
@@ -892,12 +985,12 @@ export default function Browse() {
                 onClick={() => load(page + 1, selectedSources, activeQuery, true)}
                 className="btn btn-primary"
               >
-                Search next page (Page {page + 1})
+                {t('browse.searchNext', { page: page + 1 })}
               </button>
             )}
             {hasActiveFilters && (
               <button type="button" onClick={clearAllFilters} className="btn">
-                Reset active filters
+                {t('browse.resetActive')}
               </button>
             )}
           </div>
@@ -911,7 +1004,9 @@ export default function Browse() {
             className="btn px-6"
             onClick={() => load(page + 1, selectedSources, activeQuery, true)}
           >
-            Load more ({activeQuery ? `Page ${page + 1}` : `Page ${page + 1} updates`})
+            {activeQuery
+              ? t('browse.loadMoreSearch', { page: page + 1 })
+              : t('browse.loadMoreUpdates', { page: page + 1 })}
           </button>
         </div>
       )}

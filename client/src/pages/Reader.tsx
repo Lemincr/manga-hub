@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
+import { useLang } from '../i18n';
 import type { ReaderData } from '../types';
 
 type Mode = 'strip' | 'single' | 'double';
@@ -18,6 +19,7 @@ const loadPrefs = (): Prefs => {
 export default function Reader() {
   const { seriesId, chapterId } = useParams();
   const nav = useNavigate();
+  const { t } = useLang();
   const [d, setD] = useState<ReaderData | null>(null);
   const [err, setErr] = useState('');
   const [prefs, setPrefsState] = useState<Prefs>(loadPrefs);
@@ -69,7 +71,6 @@ export default function Reader() {
         pending.current = resume > 0 ? resume : null;
         if (resume > 0) setPage(Math.floor(resume));
         setD(r);
-        // Reaching a chapter counts as progress (unless we are just resuming it).
         if (!r.resume) void api.put(`/series/${r.series.id}/progress`, { chapterId: r.chapter.id, scroll: 0, done: false }).catch(() => {});
       })
       .catch((e) => !cancelled && setErr(e.message));
@@ -105,7 +106,7 @@ export default function Reader() {
       }
       const done = window.innerHeight + y >= document.documentElement.scrollHeight - 80;
       save(pos, done);
-      if (done && d.nextId) void api.get(`/reader/${d.series.id}/${d.nextId}`).catch(() => {}); // warm next chapter
+      if (done && d.nextId) void api.get(`/reader/${d.series.id}/${d.nextId}`).catch(() => {});
     };
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
@@ -162,27 +163,27 @@ export default function Reader() {
     <div className={`fixed inset-x-0 top-0 z-30 border-b border-neutral-800 bg-neutral-950/95 px-3 py-2 backdrop-blur transition-transform ${barVisible ? '' : '-translate-y-full'}`}
       onMouseEnter={() => setBarVisible(true)}>
       <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-2 text-sm">
-        <Link to={`/series/${seriesId}`} className="btn">← Series</Link>
-        <button className="btn" disabled={!d?.prevId} onClick={() => goChapter(d!.prevId)}>◀ Prev</button>
-        <span className="max-w-xs truncate font-medium">{d ? `${d.series.title} — ${d.chapter.title}` : 'Loading…'}</span>
-        <button className="btn" disabled={!d?.nextId} onClick={() => goChapter(d!.nextId)}>Next ▶</button>
+        <Link to={`/series/${seriesId}`} className="btn">{t('reader.series')}</Link>
+        <button className="btn" disabled={!d?.prevId} onClick={() => goChapter(d!.prevId)}>{t('reader.prev')}</button>
+        <span className="max-w-xs truncate font-medium">{d ? `${d.series.title} — ${d.chapter.title}` : t('reader.loading')}</span>
+        <button className="btn" disabled={!d?.nextId} onClick={() => goChapter(d!.nextId)}>{t('reader.next')}</button>
         <span className="mx-1 text-neutral-700">|</span>
         <select className="input" value={prefs.mode} onChange={(e) => { setPrefs({ mode: e.target.value as Mode }); pending.current = null; }}>
-          <option value="strip">Long strip</option>
-          <option value="single">Single page</option>
-          <option value="double">Double page</option>
+          <option value="strip">{t('reader.strip')}</option>
+          <option value="single">{t('reader.single')}</option>
+          <option value="double">{t('reader.double')}</option>
         </select>
         {prefs.mode === 'strip' && (
-          <label className="flex items-center gap-2 text-neutral-400">Width
+          <label className="flex items-center gap-2 text-neutral-400">{t('reader.width')}
             <input type="range" min={300} max={1600} step={20} value={prefs.width} onChange={(e) => setPrefs({ width: Number(e.target.value) })} />
             <span className="w-12 text-xs">{prefs.width}px</span>
           </label>
         )}
         {prefs.mode !== 'strip' && (
           <select className="input" value={prefs.fit} onChange={(e) => setPrefs({ fit: e.target.value as Fit })}>
-            <option value="height">Fit height</option>
-            <option value="width">Fit width</option>
-            <option value="original">Original size</option>
+            <option value="height">{t('reader.fitHeight')}</option>
+            <option value="width">{t('reader.fitWidth')}</option>
+            <option value="original">{t('reader.originalSize')}</option>
           </select>
         )}
         {prefs.mode === 'double' && (
@@ -190,9 +191,9 @@ export default function Reader() {
         )}
         {prefs.mode !== 'strip' && d && <span className="text-neutral-400">{Math.min(page + 1, n)}{step > 1 && page + 2 <= n ? `–${page + 2}` : ''} / {n}</span>}
         <div className="ml-auto flex gap-2">
-          {failed > 0 && <button className="btn" onClick={() => { setFailed(0); setRetry((r) => r + 1); }}>Retry images ({failed})</button>}
+          {failed > 0 && <button className="btn" onClick={() => { setFailed(0); setRetry((r) => r + 1); }}>{t('reader.retry', { n: failed })}</button>}
           <button className="btn" title="F" onClick={() => (document.fullscreenElement ? void document.exitFullscreen() : void document.documentElement.requestFullscreen())}>⛶</button>
-          {d && <a className="btn" href={d.originalUrl} target="_blank" rel="noreferrer">↗ Original</a>}
+          {d && <a className="btn" href={d.originalUrl} target="_blank" rel="noreferrer">{t('reader.original')}</a>}
         </div>
       </div>
     </div>
@@ -204,18 +205,18 @@ export default function Reader() {
         {toolbar}
         <p className="mx-auto max-w-lg rounded-md border border-amber-700/50 bg-amber-900/20 p-4 text-amber-200">{err || d?.message}</p>
         <div className="mt-4 flex justify-center gap-2">
-          {d && <a className="btn btn-primary" href={d.originalUrl} target="_blank" rel="noreferrer">Open on original site ↗</a>}
-          {d?.nextId && <button className="btn" onClick={() => goChapter(d.nextId)}>Next ▶</button>}
+          {d && <a className="btn btn-primary" href={d.originalUrl} target="_blank" rel="noreferrer">{t('reader.openOriginal')}</a>}
+          {d?.nextId && <button className="btn" onClick={() => goChapter(d.nextId)}>{t('reader.next')}</button>}
         </div>
       </div>
     );
 
-  if (!d) return <div className="min-h-screen bg-black pt-24 text-center text-neutral-400">{toolbar}Loading chapter…</div>;
+  if (!d) return <div className="min-h-screen bg-black pt-24 text-center text-neutral-400">{toolbar}{t('reader.loadingChapter')}</div>;
 
   const bottomNav = (
     <div className="mx-auto flex max-w-xl justify-center gap-3 py-10">
-      <button className="btn" disabled={!d.prevId} onClick={() => goChapter(d.prevId)}>◀ Previous chapter</button>
-      {d.nextId ? <button className="btn btn-primary" onClick={() => goChapter(d.nextId)}>Next chapter ▶</button> : <span className="self-center text-sm text-neutral-500">Latest chapter — check for new ones from the series page.</span>}
+      <button className="btn" disabled={!d.prevId} onClick={() => goChapter(d.prevId)}>{t('reader.prevChapter')}</button>
+      {d.nextId ? <button className="btn btn-primary" onClick={() => goChapter(d.nextId)}>{t('reader.nextChapter')}</button> : <span className="self-center text-sm text-neutral-500">{t('reader.latestChapterNote')}</span>}
     </div>
   );
 

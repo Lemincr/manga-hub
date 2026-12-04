@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, isRecentChapterDate, proxied, timeAgo } from '../api';
+import { FrFlagBadge, useLang } from '../i18n';
 import { STATUS_LABELS, type Chapter, type LibStatus, type Series } from '../types';
 
 export default function SeriesPage() {
   const { id } = useParams();
   const nav = useNavigate();
+  const { t, statusLabel } = useLang();
   const [s, setS] = useState<Series | null>(null);
   const [chapters, setChapters] = useState<Chapter[]>([]);
   const [aliases, setAliases] = useState('');
@@ -23,14 +25,14 @@ export default function SeriesPage() {
     void load().catch((e) => setMsg(e.message));
   }, [load]);
 
-  if (!s) return <p className="text-neutral-400">{msg || 'Loading…'}</p>;
+  if (!s) return <p className="text-neutral-400">{msg || t('series.loading')}</p>;
 
   const refresh = async () => {
     setBusy(true);
     setMsg('');
     try {
       const r = await api.post<{ newChapters: number }>(`/series/${s.id}/refresh`);
-      setMsg(r.newChapters ? `${r.newChapters} new chapter(s) found` : 'Up to date');
+      setMsg(r.newChapters ? t('series.newFound', { n: r.newChapters }) : t('series.upToDate'));
       await load();
     } catch (e) {
       setMsg((e as Error).message);
@@ -46,7 +48,7 @@ export default function SeriesPage() {
     await load();
   };
   const remove = async () => {
-    if (!confirm('Remove from library and delete read progress?')) return;
+    if (!confirm(t('series.confirmDelete'))) return;
     await api.del(`/series/${s.id}`);
     nav('/');
   };
@@ -70,15 +72,16 @@ export default function SeriesPage() {
             <span className="rounded-md bg-violet-600/20 px-2 py-0.5 text-xs font-semibold text-violet-300 ring-1 ring-violet-500/30">
               {s.sourceName}
             </span>
+            {s.sourceLang === 'fr' && <FrFlagBadge className="py-1 text-[10px]" />}
             {s.inLibrary && (
               <span className="inline-flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-800/90 px-2 py-0.5 text-xs font-medium text-neutral-200">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                {STATUS_LABELS[s.libraryStatus]}
+                {statusLabel(s.libraryStatus)}
               </span>
             )}
             {s.siteStatus && (
               <span className="rounded-md bg-neutral-800 px-2 py-0.5 text-xs font-medium capitalize text-neutral-300">
-                {s.siteStatus}
+                {t(`siteStatus.${s.siteStatus}`) !== `siteStatus.${s.siteStatus}` ? t(`siteStatus.${s.siteStatus}`) : s.siteStatus}
               </span>
             )}
             {s.unread > 0 ? (
@@ -89,16 +92,17 @@ export default function SeriesPage() {
                     : 'border border-violet-500/40 bg-violet-950/40 text-violet-200'
                 }`}
               >
-                {s.unread} unread{s.newUnreadCount ? ` (${s.newUnreadCount} new <1w)` : ''}
+                {s.unread} {t('lib.unread')}
+                {s.newUnreadCount ? t('series.newCount', { n: s.newUnreadCount }) : ''}
               </span>
             ) : (
               <span className="rounded-md border border-neutral-800 bg-neutral-900 px-2 py-0.5 text-xs text-neutral-400">
-                Caught up (0 unread)
+                {t('series.caughtUpZero')}
               </span>
             )}
             <span className="text-xs text-neutral-400">
-              · {s.totalChapters} total chapters
-              {s.lastCheckedAt && <> · checked {timeAgo(s.lastCheckedAt)}</>}
+              {t('series.totalChapters', { n: s.totalChapters })}
+              {s.lastCheckedAt && t('series.checkedAgo', { ago: timeAgo(s.lastCheckedAt) })}
             </span>
           </div>
 
@@ -106,7 +110,7 @@ export default function SeriesPage() {
 
           {s.checkError && (
             <div className="rounded-xl border border-amber-700/50 bg-amber-950/30 px-3.5 py-2 text-xs text-amber-200">
-              Last check failed: {s.checkError}
+              {t('series.lastCheckFailed', { err: s.checkError })}
             </div>
           )}
 
@@ -120,7 +124,11 @@ export default function SeriesPage() {
                 className={s.unread > 0 ? 'btn btn-primary' : 'btn text-neutral-400'}
                 to={`/read/${s.id}/${s.continueChapterId}`}
               >
-                {s.unread === 0 ? 'Caught up · Re-read latest' : s.lastReadNumber >= 0 ? '▶ Continue Reading' : '▶ Start Reading'}
+                {s.unread === 0
+                  ? t('series.rereadLatest')
+                  : s.lastReadNumber >= 0
+                    ? t('series.continueReading')
+                    : t('series.startReading')}
               </Link>
             )}
             {s.inLibrary ? (
@@ -131,20 +139,20 @@ export default function SeriesPage() {
               >
                 {(Object.keys(STATUS_LABELS) as LibStatus[]).map((k) => (
                   <option key={k} value={k}>
-                    {STATUS_LABELS[k]}
+                    {statusLabel(k)}
                   </option>
                 ))}
               </select>
             ) : (
               <button className="btn" onClick={addToLibrary}>
-                + Add to library
+                {t('series.addToLibrary')}
               </button>
             )}
             <button className="btn" disabled={busy} onClick={refresh}>
-              {busy ? 'Checking…' : '↻ Check for new chapters'}
+              {busy ? t('lib.checking') : t('lib.checkNew')}
             </button>
             <a className="btn" href={s.originalUrl} target="_blank" rel="noreferrer">
-              ↗ Open on site
+              {t('series.openOnSite')}
             </a>
             {s.inLibrary && (
               <button
@@ -154,30 +162,30 @@ export default function SeriesPage() {
                   await load();
                 }}
               >
-                Reset progress
+                {t('series.resetProgress')}
               </button>
             )}
             <button className="btn btn-danger" onClick={remove}>
-              Delete
+              {t('series.delete')}
             </button>
           </div>
           {msg && <div className="text-xs font-medium text-violet-300">{msg}</div>}
 
           <div className="flex max-w-3xl items-center gap-2 pt-1">
-            <label className="text-xs font-medium text-neutral-400">Aliases</label>
+            <label className="text-xs font-medium text-neutral-400">{t('series.aliases')}</label>
             <input
               className="input flex-1 text-xs"
               value={aliases}
               onChange={(e) => setAliases(e.target.value)}
-              placeholder="Comma separated alternate titles"
+              placeholder={t('series.aliasesPlaceholder')}
             />
             <button className="btn text-xs" onClick={() => patch({ aliases: aliases.split(',') })}>
-              Save
+              {t('series.save')}
             </button>
           </div>
           {s.sourceAliases.length > 0 && (
             <div className="max-w-3xl text-xs text-neutral-500">
-              Site aliases: {s.sourceAliases.slice(0, 8).join(' · ')}
+              {t('series.siteAliases', { list: s.sourceAliases.slice(0, 8).join(' · ') })}
             </div>
           )}
         </div>
@@ -186,10 +194,10 @@ export default function SeriesPage() {
       {/* Chapters Section */}
       <div>
         <div className="mb-3 flex items-center justify-between gap-3">
-          <h2 className="text-lg font-bold text-white">Chapters ({shown.length})</h2>
+          <h2 className="text-lg font-bold text-white">{t('series.chaptersTitle', { n: shown.length })}</h2>
           <input
             className="input w-60"
-            placeholder="Filter chapters…"
+            placeholder={t('series.filterChapters')}
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
           />
@@ -209,30 +217,30 @@ export default function SeriesPage() {
                   <span className="truncate">{c.title}</span>
                   {isNewCh && (
                     <span className="shrink-0 rounded bg-emerald-500 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-neutral-950">
-                      NEW
+                      {t('lib.new')}
                     </span>
                   )}
-                  {c.locked && <span className="shrink-0 text-xs text-amber-400">🔒 early access</span>}
+                  {c.locked && <span className="shrink-0 text-xs text-amber-400">{t('series.earlyAccess')}</span>}
                   {c.id === s.resumeChapterId && (
                     <span className="shrink-0 rounded-md bg-violet-600/30 px-1.5 py-0.5 text-[11px] font-semibold text-violet-200">
-                      resume
+                      {t('series.resume')}
                     </span>
                   )}
                 </Link>
                 <span className="text-xs text-neutral-500">{timeAgo(c.publishedAt)}</span>
                 <button
                   className="rounded px-2 py-0.5 text-xs text-neutral-400 hover:bg-neutral-800 hover:text-white"
-                  title="Mark everything up to here as read"
+                  title={t('series.markReadTitle')}
                   onClick={() => markReadUpTo(c)}
                 >
-                  mark read to here
+                  {t('series.markRead')}
                 </button>
                 <a
                   className="rounded px-1.5 py-0.5 text-xs text-neutral-400 hover:bg-neutral-800 hover:text-white"
                   href={c.originalUrl}
                   target="_blank"
                   rel="noreferrer"
-                  title="Open chapter on original site"
+                  title={t('series.openChapterTitle')}
                 >
                   ↗
                 </a>
